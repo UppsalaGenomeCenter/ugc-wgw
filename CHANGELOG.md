@@ -5,6 +5,37 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 0.27.1
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`, as 0.27.0; images, reference
+entries, workflows and the miniwdl plugin (0.7.0) unchanged.
+
+**Fix: an install no longer voids the call cache of the tasks that read
+the small reference files it ships.** `install-bundle.sh` copied those
+files (the list of graph chromosomes, the scatter regions, the catalogs)
+at every install; miniwdl's call cache takes an input file newer than
+its entry for a changed one, so after every upgrade each task that reads
+such a file ran once more instead of replaying. Seen on a cohort graph
+of 100 members: the split step (2 h 40 min) ran again while the hundred
+mappings replayed. A file with the same content is now left as it is.
+
+- Use the `install-bundle.sh` that comes with this version: the fix is
+  in the installer.
+- Entries made before the last install by an older installer stay void.
+  The upgrade chapter of the guide says how to revive them.
+
+### Details
+
+- A measurement added to the guide (chapter 15, and the page of the
+  `cohort_pangenome` stage): a chr20 graph of 100 members built with
+  `construct_members` 20 beside the same cohort's graph with every
+  member in the construct. Three times faster; a member left out of the
+  construct keeps what a member in it keeps; away from satellite-rich
+  stretches the two graphs hold the same variation; inside them the
+  subset graph describes 18 % fewer SV bases, for every member.
+  `construct_members` stays unset by default.
+
 ## 0.27.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

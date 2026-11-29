@@ -273,6 +273,32 @@ that never chose them are not touched.
   initialised with the `pblab` profile before 0.27.0 does not have the
   key; the profile sets it only at `init`.
 
+## An install and the call cache (0.27.1)
+
+miniwdl's call cache replays a task only while none of its input files
+is newer than the cached result. Up to 0.27.0 the installer copied the
+small reference files it ships (under `<prefix>/references/ugc-wgw-*/`:
+the list of graph chromosomes, the scatter regions, the catalogs) at
+every install, so each got a new modification time, and after an upgrade
+every task that reads one ran once more: the split of a cohort graph,
+for one, which is hours on a large cohort. From 0.27.1 a file whose
+content has not changed is left as it is.
+
+- Run the `install-bundle.sh` that comes with the bundle, as always: the
+  fix is in the installer, not in the installed tree.
+- Results made before the last install by an older installer are still
+  taken for stale, because the file is already newer than they are. To
+  have such a task replay, set the file's time back to before the run,
+  for example
+
+  ```bash
+  touch -d '2026-01-01' <prefix>/references/ugc-wgw-asm-0.1.0/asm_graph_chromosomes.GRCh38.txt
+  ```
+
+  Do this only for a file that has not changed since those results were
+  made. The files in a versioned directory do not change (new content
+  comes as a new directory), so that holds for all of them.
+
 ## When to re-initialise instead
 
 - The new bundle changes `config.json`'s schema (the driver refuses to load

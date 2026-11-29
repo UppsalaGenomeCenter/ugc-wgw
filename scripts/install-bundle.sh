@@ -625,7 +625,12 @@ fi
 while IFS=$'\x1f' read -r kind entry subdir names _; do
   [ "$kind" = files ] || continue
   if mkdir -p "$references/$subdir" 2>/dev/null && [ -w "$references/$subdir" ]; then
-    for f in $names; do cp "$dest/code/references/$f" "$references/$subdir/"; done
+    # a file that is already there with the same content is left alone, modification time included: miniwdl's call
+    # cache takes an input file that is newer than the cache entry for a changed one, and every install rewrote
+    # these (the 864's split step ran again after an upgrade for its list of chromosomes; 2026-11-29)
+    for f in $names; do
+      cmp -s "$dest/code/references/$f" "$references/$subdir/$f" || cp "$dest/code/references/$f" "$references/$subdir/"
+    done
     log "   $entry installed to $references/$subdir ($names)"
   else
     log "   warning: $references not writable; copy code/references/{$names} to $references/$subdir/ yourself"

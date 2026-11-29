@@ -197,32 +197,36 @@ skeleton wants. Unset, every member builds it, as before 0.26.0. On a
 chromosome where none of the first members has sequence (chrY and a
 construct of XX members) every haplotype of that chromosome builds it.
 
-What it costs, as far as it has been measured (the dev machine's four
-chr20 assemblies, two of them in the construct, against the same graph
-built with all four):
+What it costs, as measured on a cohort of 100 (chr20, the construct of
+the first 20 against the construct of all; chapter 15 has the table):
 
-- **A member left out keeps its variants.** Its sequence is still aligned
-  base by base between the anchors the SV graph gives: 99.1 % of its
-  alleles of 50 bp or more are found again away from the two stretches
-  below (the members inside the construct: 99.2 and 99.6 %), 97.5 % of
-  those that no member of the construct carries, 28 of 29 of those of 1 kb
-  or more, and 99.92 % of its small variants.
-- **Satellite-rich stretches come out differently for everyone.** At the
-  centromere's flank and the chromosome's end, 86 to 90 % of the alleles
-  are found again, for members in and out of the construct alike, and
-  some haplotypes have less of their sequence in the graph there (350 kb
-  of 61 Mb). A smaller SV graph gives the aligner fewer anchors where
+- **A member left out keeps what a member in the construct keeps.** Of
+  the SV genotypes a member has in the graph built from everyone, 81 %
+  are found again, for the 20 in the construct and for the 80 outside
+  it alike; of its small variants 99.1 %.
+- **Outside satellite-rich stretches the two graphs hold the same
+  variation.** They describe it in different records, which is the
+  other 19 %: counted as inserted minus deleted bases per member and
+  100 kb, they agree in 99.6 % of the windows.
+- **Satellite-rich stretches come out poorer, for everyone.** At the
+  centromere's flank and the chromosome's end the subset graph describes
+  18 % fewer SV bases, and half of the alleles of 10 kb or more have no
+  counterpart. A smaller SV graph gives the aligner fewer anchors where
   alignment is hard anyway.
-- **Not measured:** insertions above 10 kb that only a member outside the
-  construct carries. Cactus clips sequence that stays unaligned over more
-  than 10 kb, so that class is the one to look at first on real data.
+- **It is three times faster**: six hours for the chromosome against
+  nineteen, the construct an hour and a half against ten.
 
-That is one family and one chromosome, so the cohort page states what was
-done ("SV graph from the first N of M members"), the VCF header carries
+The dev machine's four chr20 assemblies said the same in small (two of
+them in the construct: 99.1 % of a left-out member's alleles of 50 bp or
+more found again away from the two stretches, 86 to 90 % inside them).
+The cohort page states what was done ("SV graph from the first N of M
+members"), the VCF header carries
 `##ugc_wgw_cohort_pangenome_construct`, and `chrom_construct_genomes`
-lists the haplotypes of every chromosome's construct. To judge it on your
-own data, build one rung twice: with and without `construct_members`, the
-second run reusing the mappings and the split.
+lists the haplotypes of every chromosome's construct. To judge it on
+your own data, build one rung twice: with and without
+`construct_members`, the second run reusing the mappings. For a graph
+that is built once and kept, every member in the construct is the
+better graph; the subset is for cohorts whose construct would take days.
 
 ## Growth curves
 

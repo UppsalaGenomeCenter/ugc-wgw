@@ -291,7 +291,11 @@ grep -q "$((n_fake - 1)) missing" "$scratch/verifyB-fresh.log"
 scripts/install-bundle.sh --bundle "$tarB" --prefix "$scratch/pfxFresh" --verify-only --sif-source "$fake" > "$scratch/verifyB-src.log" 2>&1
 grep -q "$((n_fake - 1)) adoptable" "$scratch/verifyB-src.log"
 # install B over A: one SIF added, the rest linked from the store; the old hifiasm content is now an orphan
+shipped_ref=$scratch/pfxA/references/ugc-wgw-asm-0.1.0/asm_graph_chromosomes.GRCh38.txt
+touch -d '2020-01-01 00:00:00' "$shipped_ref"   # an old install's file: the next install must not make it look new
 scripts/install-bundle.sh --bundle "$tarB" --prefix "$scratch/pfxA" --force > "$scratch/installB.log" 2>&1
+# an unchanged shipped reference file keeps its modification time (the call cache keys on it)
+[ "$(stat -c %Y "$shipped_ref")" = "$(date -d '2020-01-01 00:00:00' +%s)" ] || { echo "the install rewrote an unchanged reference file" >&2; exit 1; }
 grep -q "SIF store $scratch/pfxA/sif: 1 added .*, $((n_fake - 1)) linked from the store" "$scratch/installB.log"
 [ "$(find "$scratch/pfxA/sif" -maxdepth 1 -name '*.sif' | wc -l)" -eq $((n_fake + 1)) ]
 [ "$(find "$scratch/pfxA/sif" -maxdepth 1 -name '*.sif' -links 1 | wc -l)" -eq 1 ]

@@ -279,6 +279,34 @@ How to read it:
   in all two hundred. A larger graph also holds more of the same
   members' sequence: the first hundred have 5.1 Mb in their own graph and
   5.9 Mb in the graph of 200.
+- **The SV graph from a subset of the members.** The rung of 100 was
+  built a second time at 0.27.0 with `construct_members` 20:
+
+  | | every member in the construct | the first 20 |
+  |---|---|---|
+  | construct | 10 h 18 min | 1 h 27 min |
+  | mappings | 4 h 45 min, 4 at once | 47 min, 12 at once |
+  | align; join | 1 h 47 min; 1 h 57 min | 1 h 20 min; 2 h 24 min |
+  | peak memory (align) | 55 GiB, 16 cores | 118 GB, 48 cores |
+  | nodes; sequence the reference lacks | 1,807,312; 5.13 Mb | 2,073,993; 4.69 Mb |
+  | records; of 50 bp or more (alleles) | 489,046; 17,257 | 518,730; 17,689 |
+
+  Whether a member was in the construct makes no difference to it: of
+  the SV genotypes it has in the first graph, 80.9 % are found again in
+  the second for the 20 members of the construct and 80.8 % for the 80
+  others. That 81 % is the description, not the content: the same
+  insertion is cut into other records. Counted without regard to the
+  records, as inserted minus deleted bases per member and 100 kb window,
+  the two graphs agree within 50 bp in 99.6 % of the windows outside the
+  centromere's flank (25 to 32 Mb) and the chromosome's last 3.4 Mb, and
+  describe the same 26.9 Mb of SV bases for the 80 members. Inside those
+  stretches 92 % of the windows agree and the subset graph describes
+  18 % fewer SV bases (21.7 against 26.6 Mb), again alike for members in
+  and out of the construct; half of the alleles of 10 kb or more have no
+  counterpart, most of them versions of one 50 kb insertion at the
+  centromere's edge. A smaller SV graph costs a graph its
+  satellite-rich stretches, for everyone, and nothing else that was
+  measured.
 - **A member's call rate falls with the cohort, then levels.** The same
   twenty members have 0.949 in the graph of 20, 0.914 in the graph of 100
   and 0.912 in the graph of 200: the sites further members add are rare

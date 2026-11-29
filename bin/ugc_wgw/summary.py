@@ -877,8 +877,8 @@ var first=links.find(function(a){return !a.hidden;});if(first)location.href=firs
 """
 
 
-TOOL_NAMES = {"pbmm2": "pbmm2", "pbweave": "pbweave", "deepvariant": "DeepVariant", "parabricks_deepvariant": "Parabricks DeepVariant",
-              "pbdv": "pbdv", "external": "external"}
+TOOL_NAMES = {"pbmm2": "pbmm2", "pbweave": "pbweave", "pbalign": "pbalign", "deepvariant": "DeepVariant",
+              "parabricks_deepvariant": "Parabricks DeepVariant", "pbdv": "pbdv", "external": "external"}
 DEFAULT_TOOLS = "pbmm2 + deepvariant"
 
 
@@ -1040,7 +1040,9 @@ def _assembly_html(asm: dict[str, object]) -> str:
     parents: dict[str, object] = asm.get("parents") or {}  # type: ignore[assignment]
     head = (f"<p class='muted'>{'trio-binned' if asm.get('trio') else 'single-sample'} {_esc(str(asm.get('assembler') or 'hifiasm'))}"
             + (f" {_esc(str(asm.get('assembler_version')))}" if asm.get("assembler_version") else "") + " assembly"
-            + (f"; hap1 follows {_esc(str(parents.get('hap1')))}, hap2 follows {_esc(str(parents.get('mat') or parents.get('hap2')))}" if parents.get("hap1") else "") + "</p>")
+            + (f"; hap1 follows {_esc(str(parents.get('hap1')))}, hap2 follows {_esc(str(parents.get('mat') or parents.get('hap2')))}" if parents.get("hap1") else "")
+            + ("; pbhifiasm is from PacBio's pblab, which PacBio marks Preview; the default assembler is hifiasm" if asm.get("assembler") in PREVIEW_TOOLS else "")
+            + "</p>")
 
     def st(h: dict[str, object]) -> dict[str, object]:
         return h.get("stats") if isinstance(h.get("stats"), dict) else {}  # type: ignore[return-value]

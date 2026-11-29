@@ -107,7 +107,7 @@ built only with `build_other_contigs = true`.
 
 | Driver fills | You may override |
 |---|---|
-| `cohort_id`, `sample_ids`, `hap1_fastas`, `hap2_fastas` and `trios` (from every member's `assembly`), `sample_sexes` and `sample_sex_sources` (`XX`, `XY` or empty from every member's `assembly_call` karyotype; the sheet's sex is not used), `sv_vcf` and its index (the `cohort_merge` SV VCF of `pangenome_sv_cohort`, else of this cohort, any version and either read mode, when one exists) | `chromosomes` (the map's chr1–22, X, Y), `build_other_contigs` (false), `split_map_cores` (8: cores of each member's mapping task), `map_mem_gb` (60 GB plus 15 times the member's gzipped FASTAs), `split_cpu` (16), `split_mem_gb` (64), `split_disk_gb` (from the inputs), `construct_members` (unset: every member builds the SV graph), `construct_cpu` (4), `construct_mem_gb` (32), `chrom_cpu` (16: the map, align and join tasks), `chrom_map_cores` (4), `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32), `chrom_mem_gb_per_gb` (4; the largest of the three rules wins), `freq_threads` (2), `freq_mem_gb` (4) |
+| `cohort_id`, `sample_ids`, `hap1_fastas`, `hap2_fastas` and `trios` (from every member's `assembly`), `sample_sexes` and `sample_sex_sources` (`XX`, `XY` or empty from every member's `assembly_call` karyotype; the sheet's sex is not used), `sv_vcf` and its index (the `cohort_merge` SV VCF of `pangenome_sv_cohort`, else of this cohort, any version and either read mode, when one exists) | `chromosomes` (the map's chr1–22, X, Y), `build_other_contigs` (false), `split_map_cores` (8: cores of each member's mapping task), `map_mem_gb` (60 GB plus 15 times the member's gzipped FASTAs), `split_cpu` (16), `split_mem_gb` (64), `split_disk_gb` (from the inputs), `construct_members` (unset: every member builds the SV graph), `construct_cpu` (4), `construct_mem_gb` (32), `chrom_cpu` (16: the map, align and join tasks), `chrom_map_cores` (4), `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32), `chrom_mem_gb_per_gb` (8; the largest of the three rules wins), `chrom_join_mem_gb_per_gb` (2), `freq_threads` (2), `freq_mem_gb` (4) |
 
 `chromosomes = ["chr20"]` under `stage_inputs.cohort_pangenome` is how the
 ladder runs (and the smoke): every haplotype is still mapped genome-wide
@@ -257,17 +257,21 @@ run again alone, with the earlier ones replayed.
 | `ugc_wgw_cactus_chrom_construct` | `construct_cpu` (4) | `construct_mem_gb` (32) | haplotypes in the construct, one after another |
 | `ugc_wgw_cactus_chrom_map` | `chrom_cpu` (16) | 16 GB plus 10 per mapping at once | haplotypes, `chrom_cpu / chrom_map_cores` at a time |
 | `ugc_wgw_cactus_chrom_align` | `chrom_cpu` | the rule below | haplotypes, faster than in proportion |
-| `ugc_wgw_cactus_chrom_join` | `chrom_cpu` | the rule below | the graph's most complex region (vcfwave) |
+| `ugc_wgw_cactus_chrom_join` | `chrom_cpu` | 16 GB plus `chrom_join_mem_gb_per_gb` (2) per Gb of haplotype sequence, at least 32 | the graph's most complex region (vcfwave) |
 
-The memory of the align and join tasks is the largest of three rules:
+The memory of the align task is the largest of three rules:
 `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32) times the
-chromosome's length in 100 Mb, and 32 GB plus `chrom_mem_gb_per_gb` (4)
-per Gb of haplotype sequence in the chromosome's graph (the haplotypes
-and the reference, times its length). The third knows the cohort: chr20
-gets 64 GB up to 40 members, 84 at 100 and 136 at 200; the align step
-peaked at 33 and 55 GiB at 20 and 100 members (chapter 15). None of the
-four has a wall-time default: give them rows in `resources.tsv` (chapter
-12; one row `ugc_wgw_cactus_chrom_*` covers all four).
+chromosome's length in 100 Mb, and 32 GB plus `chrom_mem_gb_per_gb` (8
+since 0.27.0; 4 in 0.26.0) per Gb of haplotype sequence in the
+chromosome's graph (the haplotypes and the reference, times its length).
+The third knows the cohort: chr20 gets 64 GB at 20 members, 136 at 100,
+239 at 200 and 445 at 400, which no longer fits a 375 GB node; the align
+step peaked at 33, 55 and 145 GiB at 20, 100 and 200 members (chapter
+15), the last on 48 cores. For a cohort that large, give
+`ugc_wgw_cactus_chrom_align` a row in `resources.tsv` with the
+large-memory partition; a policy row is not cut to the standard node.
+None of the four has a wall-time default: give them rows (chapter 12;
+one row `ugc_wgw_cactus_chrom_*` covers all four).
 
 Outputs: the graph's cohort VCF and its vcfwave form, the GBZ and GFA per
 chromosome with their statistics (graph size, path fragments, reference

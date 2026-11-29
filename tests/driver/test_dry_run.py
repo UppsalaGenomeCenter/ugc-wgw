@@ -77,7 +77,8 @@ class DryRunTest(unittest.TestCase):
         (tmp / "any").mkdir()
         cfg2 = make_project(tmp / "cpu")
         self.assertEqual(engine.run_env(cfg2), {})
-        # pblab's tools chosen at init: the inputs, the manifest's tools block, no GPU type without a GPU flavour
+        # pblab's tools chosen at init (pbweave, the aligner's name until pblab 20261021, is read as pbalign): the
+        # inputs, the manifest's tools block, no GPU type without a GPU flavour
         (tmp / "pb").mkdir()
         cfg4 = make_project(tmp / "pb", deepvariant="pbdv-cpu", aligner="pbweave")
         proj4 = str(cfg4.project_dir)
@@ -88,9 +89,9 @@ class DryRunTest(unittest.TestCase):
         run4 = db4.latest_run("sample", "S1", "singleton", VERSION)
         m4 = json.loads((run4.run_path / "run_manifest.json").read_text())
         self.assertEqual((m4["tools"], m4["gpu_type"]),
-                         ({"aligner": "pbweave", "small_variant_caller": "pbdv", "small_variant_device": "cpu"}, None))
+                         ({"aligner": "pbalign", "small_variant_caller": "pbdv", "small_variant_device": "cpu"}, None))
         i4 = json.loads((run4.run_path / "inputs.json").read_text())
-        self.assertEqual((i4["ugc_wgw_singleton.aligner"], i4["ugc_wgw_singleton.use_pbdv"], i4["ugc_wgw_singleton.use_gpu"]), ("pbweave", True, False))
+        self.assertEqual((i4["ugc_wgw_singleton.aligner"], i4["ugc_wgw_singleton.use_pbdv"], i4["ugc_wgw_singleton.use_gpu"]), ("pbalign", True, False))
         db4.close()
         cfg3 = make_project(tmp / "any", deepvariant="parabricks", gpu_type="")
         self.assertEqual(engine.run_env(cfg3), {"MINIWDL__UGC_WGW__GPU_TYPE": ""})   # any GPU of the partition

@@ -260,18 +260,19 @@ use, not as a drop-in accelerator.
 
 ## The pblab tools
 
-A project that chose pblab's preview tools (chapter 05) runs three other
-tasks in `singleton` and `upstream`, all from one image of ours (PacBio's
-release tarball on upstream's base image):
+A project that chose pblab's preview tools (chapter 05) runs other tasks
+in `singleton`, `upstream` and `assembly`, all from one image of ours
+(PacBio's release tarball on upstream's base image):
 
 | Task | When | Default request | What it does |
 |---|---|---|---|
-| `ugc_wgw_pbweave_align` | `aligner: pbweave` | 24 cores, 96 GiB | Builds the reference index (seconds), aligns all read files of the sample and sorts, in one task: no chunks, no merge. The sort is in memory up to the request less a margin, then spills to `TMPDIR` (the node's scratch when the site has one). |
+| `ugc_wgw_pbalign_align` (`ugc_wgw_pbweave_align` before 0.27.0) | `aligner: pbalign` | 24 cores, 96 GiB | Builds the reference index (17 s and 10 GB for GRCh38), aligns all read files of the sample and sorts, in one task: no chunks, no merge. The sort is in memory up to the request less a margin, then spills to `TMPDIR` (the node's scratch when the site has one). Kinetics and an input's phase tags are removed in a second pass. |
+| `ugc_wgw_pbhifiasm_assemble` | `assembler: pbhifiasm` | `hifiasm_threads` (48), `hifiasm_mem_gb` (288) | pbhifiasm in the place of hifiasm, same outputs; about half its threads were busy on chr20 reads. PacBio's figures for a genome: 78 GiB at 60 Gb of reads, 115 GiB at 90 Gb, minutes on 64 cores. A row for `ugc_wgw_hifiasm_assemble` in `resources.tsv` does not match it: give it its own. |
 | `ugc_wgw_pbdv_call_gpu` | `deepvariant: pbdv` | 16 cores, 64 GiB, 1 GPU | pbdv with its networks on the GPU; `make_examples` stays on the cores. |
 | `ugc_wgw_pbdv_call_cpu` | `deepvariant: pbdv-cpu` | 32 cores, 64 GiB | The same on CPUs alone. |
 
 Their inputs are nested keys like any task's
-(`upstream.ugc_wgw_pbweave_align.threads`, `…mem_gb`;
+(`upstream.ugc_wgw_pbalign_align.threads`, `…mem_gb`;
 `upstream.ugc_wgw_pbdv_call_gpu.threads`), and policy rows apply by task
 name. The GPU task needs what the other GPU tasks need (`--nv`, a GPU
 partition; `ugc-wgw resources` warns when they are missing) and takes the
@@ -318,6 +319,16 @@ neither aligner is shown wrong; but a cohort's calls there will differ by
 aligner, which is one more reason not
 to mix the two in one cohort and the thing to look at when production
 genomes are compared.
+
+Those figures are pbweave's, from pblab 20261021. pbalign, the same
+aligner in release 20261126b, was put through the same comparison
+(0.27.0) and gives the same picture: against GIAB an SNV F1 of 0.9984
+and an indel F1 of 0.9502 with pbdv; inside the benchmark regions 99.0
+to 99.2% of the small variants shared and the SV sets at F1 0.98; 52 to
+55% shared in the chr20 regions the benchmark leaves out; TRGT allele
+lengths identical at 99.0 to 99.2% of the loci. On the dev machine
+`ugc_wgw_pbalign_align` took 100 s per chr20 sample (pbmm2: 14 minutes)
+and `ugc_wgw_pbdv_call_gpu` 112 s on an RTX 2080 Ti.
 
 ## A worked policy
 

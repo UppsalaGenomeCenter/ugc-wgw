@@ -277,7 +277,7 @@ task ugc_wgw_cactus_chrom_map {
 
 task ugc_wgw_cactus_chrom_align {
   meta {
-    description: "Step 6 for one chromosome: cactus-align --pangenome --outVG --batch on the map step's alignments. cactus_consolidated is the chromosome graph's memory peak (33 GiB for 40 chr20 haplotypes, 55 GiB for 200: about 28 GiB plus 2.3 GiB per Gb of haplotype sequence); Cactus's own estimate is several times that and is cut to --maxMemory."
+    description: "Step 6 for one chromosome: cactus-align --pangenome --outVG --batch on the map step's alignments. cactus_consolidated is the chromosome graph's memory peak (33 GiB for 40 chr20 haplotypes, 55 GiB for 200, 145 GiB for 400 on 48 cores); Cactus's own estimate is several times that and is cut to --maxMemory."
     outputs: {
       hal: {
         description: "<cohort_id>.pangenome.<ref_name>.<chromosome>.hal: the chromosome's alignment"
@@ -458,7 +458,7 @@ task ugc_wgw_cactus_chrom_join {
       description: "Cores (--maxCores, --indexCores)"
     }
     mem_gb: {
-      description: "Memory (GB, --maxMemory); 17 GiB measured for 200 chr20 haplotypes (vg convert)"
+      description: "Memory (GB, --maxMemory); vg convert took 17 GiB for 200 chr20 haplotypes and 36 GiB for 400"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"

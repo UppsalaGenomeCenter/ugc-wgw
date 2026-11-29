@@ -20,10 +20,12 @@ DEFAULT_REGISTRY = "ghcr.io/uppsalagenomecenter"
 # pbdv (preview) on one GPU or on CPUs
 DEEPVARIANT_MODES = ("cpu", "gpu", "parabricks", "pbdv", "pbdv-cpu")
 GPU_MODES = ("gpu", "parabricks", "pbdv")            # the flavours whose calling task asks for a GPU
-ALIGNERS = ("pbmm2", "pbweave")                      # aligner of the HiFi reads; pbweave is pblab's (preview)
-PREVIEW_TOOLS = ("pbweave", "pbdv")                  # named as preview wherever a run's tools are shown
+ALIGNERS = ("pbmm2", "pbalign")                      # aligner of the HiFi reads; pbalign is pblab's (preview)
+ALIGNER_ALIASES = {"pbweave": "pbalign"}             # pblab's aligner until its release 20261021: read as the tool it became
+ASSEMBLERS = ("hifiasm", "pbhifiasm")                # assembler of the assembly stage; pbhifiasm is pblab's (preview, HiFi-only)
+PREVIEW_TOOLS = ("pbalign", "pbweave", "pbdv", "pbhifiasm")   # named as preview wherever a run's tools are shown
 # the project keys a site profile may set (`ugc-wgw init --profile`, guide chapter 05); `description` is allowed and ignored
-PROFILE_KEYS = ("max_inflight", "poll_interval", "assembly_use_parents", "pangenome_sv_cohort", "graph_gt_cohort", "methyl_label_columns", "methyl_genes_of_interest", "deepvariant", "aligner", "gpu_type",
+PROFILE_KEYS = ("max_inflight", "poll_interval", "assembly_use_parents", "pangenome_sv_cohort", "graph_gt_cohort", "methyl_label_columns", "methyl_genes_of_interest", "deepvariant", "aligner", "assembler", "gpu_type",
                 "parabricks_gpus", "stage_inputs", "prices", "summary_thresholds", "input_thresholds",
                 "resource_retry_max", "resource_retry_factor", "learn_resources")
 
@@ -69,7 +71,8 @@ class Config:
     input_thresholds: dict[str, float] = field(default_factory=dict)     # input BAM check floors (samples.INPUT_THRESHOLDS)
     project_url: str = ""                                                # link printed in the analysis summaries
     deepvariant: str = "cpu"        # cpu | gpu (DeepVariant call_variants on 1 GPU) | parabricks (pbrun deepvariant) | pbdv | pbdv-cpu
-    aligner: str = "pbmm2"          # pbmm2 | pbweave (pblab, preview)
+    aligner: str = "pbmm2"          # pbmm2 | pbalign (pblab, preview; pbweave in an older config.json is read as pbalign)
+    assembler: str = "hifiasm"      # hifiasm | pbhifiasm (pblab, preview; no trio binning)
     gpu_type: str = ""              # SLURM gres type (`a100`): --gres gpu:<type>:N; empty = gpu:N
     parabricks_gpus: int = 4        # GPUs per Parabricks task (the WDL's own default is 4)
     prices: dict[str, object] = field(default_factory=dict)   # unit prices for `usage`/`report` cost columns (guide chapter 07)
@@ -145,6 +148,7 @@ class Config:
             "project_url": self.project_url,
             "deepvariant": self.deepvariant,
             "aligner": self.aligner,
+            "assembler": self.assembler,
             "gpu_type": self.gpu_type,
             "parabricks_gpus": self.parabricks_gpus,
             "prices": self.prices,
@@ -200,6 +204,7 @@ class Config:
             project_url=str(doc.get("project_url") or ""),
             deepvariant=check_deepvariant(str(doc.get("deepvariant") or "cpu")),
             aligner=check_aligner(str(doc.get("aligner") or "pbmm2")),
+            assembler=check_assembler(str(doc.get("assembler") or "hifiasm")),
             gpu_type=str(doc.get("gpu_type") or "").strip(),
             parabricks_gpus=check_gpus(doc.get("parabricks_gpus", 4)),
             prices=dict(doc.get("prices") or {}),  # type: ignore[arg-type]
@@ -217,9 +222,18 @@ def check_deepvariant(mode: str) -> str:
 
 
 def check_aligner(name: str) -> str:
+    """The aligner's name as the workflows know it; `pbweave`, pblab's name for it until release 20261021, is pbalign."""
     name = name.strip().lower()
+    name = ALIGNER_ALIASES.get(name, name)
     if name not in ALIGNERS:
         raise UgcError(f"aligner must be one of {', '.join(ALIGNERS)}, not {name!r}")
+    return name
+
+
+def check_assembler(name: str) -> str:
+    name = name.strip().lower()
+    if name not in ASSEMBLERS:
+        raise UgcError(f"assembler must be one of {', '.join(ASSEMBLERS)}, not {name!r}")
     return name
 
 
@@ -281,6 +295,8 @@ def load_profile(path: Path) -> dict[str, object]:
         out["deepvariant"] = check_deepvariant(str(out["deepvariant"]))
     if "aligner" in out:
         out["aligner"] = check_aligner(str(out["aligner"]))
+    if "assembler" in out:
+        out["assembler"] = check_assembler(str(out["assembler"]))
     if "parabricks_gpus" in out:
         out["parabricks_gpus"] = check_gpus(out["parabricks_gpus"])
     if "gpu_type" in out:
@@ -484,6 +500,7 @@ def init_project(
     progress_interval: float = 300.0,
     deepvariant: str = "cpu",
     aligner: str = "pbmm2",
+    assembler: str = "hifiasm",
     gpu_type: str = "",
     parabricks_gpus: int = 4,
     stage_inputs: dict[str, object] | None = None,
@@ -517,6 +534,7 @@ def init_project(
         progress_interval=progress_interval,
         deepvariant=check_deepvariant(deepvariant),
         aligner=check_aligner(aligner),
+        assembler=check_assembler(assembler),
         gpu_type=gpu_type.strip(),
         parabricks_gpus=check_gpus(parabricks_gpus),
         stage_inputs=dict(stage_inputs or {}),  # type: ignore[arg-type]

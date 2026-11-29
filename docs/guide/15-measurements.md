@@ -209,71 +209,83 @@ cohort's will.)
 ### The ladder on chr20
 
 Nested cohorts of one study's assemblies in ranking order (chapter 06),
-chr20 only, on the production cluster at 0.23.4. Every member is mapped
-once (`ugc_wgw_cactus_map`: 1 h 20 min on 8 cores, peak 60 GB) and never
-again: the rung of 100 mapped 80 members and took the first 20 from the
-call cache. What follows the mappings:
+chr20 only, on the production cluster at 0.23.4, where one task
+(`ugc_wgw_cactus_chrom`) ran the chromosome's four steps. Every member is
+mapped once (`ugc_wgw_cactus_map`: 1 h 20 min on 8 cores, peak 60 GB) and
+never again: the rung of 100 mapped 80 members, the rung of 200 another
+hundred, the rest came from the call cache. What follows the mappings:
 
-| | 20 members | 100 members |
-|---|---|---|
-| haplotypes | 40 | 200 |
-| `ugc_wgw_cactus_split` | 51 min | 2 h 34 min |
-| `ugc_wgw_cactus_chrom`, 16 cores | 2 h 37 min | 18 h 47 min |
-| of it: minigraph adds the haplotypes, one after another | 1 h 18 min | 10 h 18 min |
-| of it: every haplotype mapped to that graph, four at once | 28 min | 4 h 45 min |
-| of it: `cactus-align` | 12 min | 1 h 47 min |
-| of it: the join (indexes, VCF, vcfwave) | 37 min | 1 h 57 min |
-| peak memory (`cactus_consolidated`, as Toil measured it) | 33 GiB | 55 GiB |
-| CPU efficiency of the job | 6 % | 21 % |
-| graph: nodes | 1,115,493 | 1,807,312 |
-| graph: length; of it not on the reference's path | 67.3 Mb; 2.9 Mb | 69.6 Mb; 5.1 Mb |
-| vcfwave records; of 50 bp or more | 303,450; 1,488 | 489,046; 2,849 |
-| records one member carries alone | 27 % | 37 % |
-| records inside another record (level 1) | 2 % | 18 % |
-| members' call rate, median (lowest) | 0.949 (0.918) | 0.925 (0.818) |
-| what the last member adds | 40 kb | 16 kb |
+| | 20 members | 100 members | 200 members |
+|---|---|---|---|
+| haplotypes | 40 | 200 | 400 |
+| `ugc_wgw_cactus_split` | 51 min | 2 h 34 min | 5 h 16 min |
+| the chromosome's four steps; cores | 2 h 37 min; 16 | 18 h 47 min; 16 | 29 h 56 min; 48 |
+| of it: minigraph adds the haplotypes, one after another | 1 h 18 min | 10 h 18 min | 19 h 15 min |
+| of it: every haplotype mapped to that graph | 28 min, 4 at once | 4 h 45 min, 4 at once | 2 h 40 min, 12 at once |
+| of it: `cactus-align` | 12 min | 1 h 47 min | 3 h 39 min |
+| of it: the join (indexes, VCF, vcfwave) | 37 min | 1 h 57 min | 4 h 21 min |
+| peak memory (`cactus_consolidated`, as Toil measured it) | 33 GiB | 55 GiB | 145 GiB |
+| the join's largest step (`vg convert`) | 4 GiB | 17 GiB | 36 GiB |
+| CPU efficiency of the job | 6 % | 21 % | 12 % |
+| graph: nodes | 1,115,493 | 1,807,312 | 2,226,582 |
+| graph: length; of it not on the reference's path | 67.3 Mb; 2.9 Mb | 69.6 Mb; 5.1 Mb | 71.4 Mb; 6.9 Mb |
+| vcfwave records; of 50 bp or more | 303,450; 1,488 | 489,046; 2,849 | 604,093; 4,129 |
+| records one member carries alone | 27 % | 37 % | 40 % |
+| records inside another record (level 1 or deeper) | 2 % | 18 % | 19 % |
+| members' call rate, median (lowest) | 0.949 (0.918) | 0.925 (0.818) | 0.909 (0.778) |
+| what the last member adds | 40 kb | 16 kb | 10 kb |
 
 How to read it:
 
-- **Memory is not the limit.** The peak is one program,
-  `cactus_consolidated`, and it grew by 22 GiB for 9.6 Gb more haplotype
-  sequence: about 28 GiB plus 2.3 GiB per Gb of sequence in the
-  chromosome's graph (haplotypes times the chromosome's length). Cactus's
-  own estimate for the 200 haplotypes was 761 GiB; it is cut to the
-  task's `--maxMemory` and the step ran in 55. The request rule knows
-  only the chromosome's length, and the default 64 GB would have been
-  86 % used at 100 members: raise `chrom_mem_gb_floor` from about that
-  size (128 for 200 members of chr20 by the rule above, with room).
-- **Wall time is.** The chromosome's graph is four steps (one job before
-  0.26.0, a task each since), and the first cannot be divided: minigraph adds one haplotype to the graph
-  after another, about three minutes each on chr20 (115 s at 40
-  haplotypes, 182 s at 200), with one or two cores busy. By each step's
-  growth between the two rungs, 200 members would take a day and a half
-  to two days, 400 three and a half to five days, and 861 one to two
-  weeks, for chr20 alone; two points make a rough rule. Give the
-  chromosome's tasks a row with days, not hours
-  (`ugc_wgw_cactus_chrom_*`), or limit the first step to the cohort's
-  first members with `construct_members` (the stage's page).
-- **`chrom_cpu` buys the second step only.** The mappings to the
-  chromosome's graph run `chrom_cpu / chrom_map_cores` at a time (16 / 4
-  by default); 48 cores run twelve at once. The first step does not use
-  them, so the job's CPU efficiency falls further.
-- **One haplotype can hold a step.** Among the 200, one took 85 minutes in
-  the first step (the median: two minutes) and 103 in the second, where
-  the job then waited for it alone. Nothing in its assembly statistics
-  sets it apart.
-- **The graph keeps growing.** The sequence the reference lacks: 0.9 Mb
-  with one member, 2.0 with five, 2.5 with ten, 3.1 with twenty, 4.1 with
-  fifty, 5.1 Mb with a hundred, about N to the power 0.31 from twenty
-  members on; 59.1 Mb is in all hundred. The hundredth member still adds
-  16 kb of chr20.
-- **A member's call rate falls with the cohort.** The same twenty members
-  have 0.949 in the graph of 20 and 0.914 in the graph of 100: the sites
-  further members add are rare ones in regions fewer haplotypes cross.
-  Within a cohort the rate follows contiguity (correlation −0.5 with the
-  member's contig count on chr20). The cohort page therefore lists the
-  low outliers of the cohort, not the members below a fixed number
-  (chapter 13).
+- **The first step is linear, and it is the long one.** minigraph adds one
+  haplotype to the graph after another: 115 s each at 40 haplotypes, 182 s
+  at 200, 170 s at 400, with one or two cores busy whatever the task has.
+  That is about 19 hours per 400 haplotypes of chr20: a day and a half
+  for 400 members, three and a half days for 861. `construct_members`
+  (the stage's page) limits this step to the cohort's first members.
+- **Memory grows faster than the first two rungs said.** The peak is one
+  program, `cactus_consolidated`: 33, 55 and 145 GiB for 2.6, 12 and 24 Gb
+  of haplotype sequence in the chromosome's graph, the last on 48 cores
+  where the others had 16. A line through the first two points gave
+  84 GiB for the third; whether the rest is the cohort or the threads,
+  one rung does not say. Since 0.27.0 the align task asks 32 GB plus 8
+  per Gb of sequence (`chrom_mem_gb_per_gb`; 0.26.0: 4, which is 136 GB
+  for 200 members and would have been killed), and the join, whose
+  largest step grew in proportion (4, 17, 36 GiB), has a rule of its own.
+  Cactus's own estimate (761 GiB, then 2 TiB) is cut to the task's
+  `--maxMemory`. From about 300 members a chromosome of this size is
+  likely to need more than a 375 GB node: give
+  `ugc_wgw_cactus_chrom_align` a policy row on the large-memory
+  partition.
+- **`chrom_cpu` buys the mappings and the alignment.** The mappings to
+  the chromosome's graph run `chrom_cpu / chrom_map_cores` at a time:
+  twelve at once on 48 cores took 2 h 40 min for 400 haplotypes where
+  four at once took 4 h 45 min for 200. `cactus-align` doubled for twice
+  the haplotypes on three times the cores. The first step does not use
+  them, which the job's CPU efficiency shows; as separate tasks (0.26.0)
+  only the steps that use the cores ask for them.
+- **One vcfwave chunk decides the join.** The VCF is realigned in chunks,
+  and the one over the graph's most complex region took 25 minutes, then
+  68, then 2 h 31 min of the join's 4 h 21 min.
+- **One haplotype can hold a step, every time.** The same haplotype took
+  85 minutes in the first step of the rung of 100 (the median: two
+  minutes) and 116 in the rung of 200, and 103 and 127 minutes in the
+  second step, where the job waited for it alone at the end. Nothing in
+  its assembly statistics sets it apart.
+- **The graph keeps growing, more slowly.** The sequence the reference
+  lacks, as the graph of 200 has it: 0.9 Mb with one member, 2.1 with
+  five, 2.8 with ten, 3.6 with twenty, 4.7 with fifty, 5.7 with a
+  hundred, 6.9 Mb with two hundred, about N to the power 0.28; 58.2 Mb is
+  in all two hundred. A larger graph also holds more of the same
+  members' sequence: the first hundred have 5.1 Mb in their own graph and
+  5.9 Mb in the graph of 200.
+- **A member's call rate falls with the cohort, then levels.** The same
+  twenty members have 0.949 in the graph of 20, 0.914 in the graph of 100
+  and 0.912 in the graph of 200: the sites further members add are rare
+  ones in regions fewer haplotypes cross. Within a cohort the rate
+  follows contiguity (correlation −0.5 with the member's contig count on
+  chr20). The cohort page therefore lists the low outliers of the
+  cohort, not the members below a fixed number (chapter 13).
 
 The per-sample tasks on five 20x genomes (2026-10-26, the `cpu` profile):
 
@@ -328,7 +340,7 @@ row matches the task's name, not the chromosome, so it moves every
 chromosome's job to that partition, whole nodes each; a smaller cohort
 graph stays on standard nodes with the formula.
 
-## The reads on their own assembly: minimap2 and pbweave
+## The reads on their own assembly: minimap2 and pbweave, pbalign
 
 The `assembly` stage aligns a sample's reads back to its own two
 haplotypes with minimap2 (an hour and a half per 20x genome on 32
@@ -352,6 +364,56 @@ why this step has no aligner setting. (pbweave also writes none of the
 `MD`, `cs` and `de` tags secphase needs.) Against GRCh38, where there is
 one copy of everything, the same aligner agrees with pbmm2 (the section
 on the pblab tools above).
+
+pbalign, the same aligner under its new name (pblab 20261126b), was put
+to the same test on 2026-11-28, with the stage's own kept alignment as
+the minimap2 side, and once more with the two haplotypes swapped in the
+FASTA:
+
+| primary alignments | on hap1 | on hap2 | mapping quality 0, hap1 / hap2 |
+|---|---|---|---|
+| minimap2 | 93,178 | 92,252 | 8,922 / 8,704 |
+| pbalign | 101,690 | 83,742 | 17,361 / 204 |
+| pbalign, hap2 first in the FASTA | 84,743 | 100,689 | 446 / 17,132 |
+
+The counts are pbweave's to the read, and the swap shows the rule: a tie
+goes to whichever sequence the reference names first. Of the 8,704 reads
+minimap2 places on hap2 with mapping quality 0, pbalign places 8,557 on
+hap1. On GRCh38 the same reads have 23 exact ties among 185,413, so the
+rule has little to act on there; the reads the two aligners place
+differently (4.3 %) are low-quality placements in the centromere's
+satellites under either.
+
+## pbhifiasm beside hifiasm
+
+pbhifiasm (pblab 20261126b, a preview) is PacBio's reimplementation of
+hifiasm and an optional assembler since 0.27.0 (chapter 05). The dev
+machine's HiFi-only smoke members, chr20 reads, each assembled by both
+(`run.sh eval pbhifiasm`; hifiasm 0.25.0 with 48 threads on a 24-core
+machine, pbhifiasm likewise):
+
+| member | contigs, hap1 / hap2 | hifiasm | pbhifiasm | the same sequences? |
+|---|---|---|---|---|
+| HG003 | 61 / 51 | 21 min 11 s | 9 min 39 s | yes: both haplotypes and the primary contigs |
+| HG004 | 61 / 58 | 8 min 53 s | 5 min 48 s | yes: both haplotypes and the primary contigs |
+| HG002ds (downsampled) | 76 / 55 against 77 / 54 | 7 min 04 s | 3 min 18 s | 129 of 131 contigs; one of 47 kb differs |
+
+(The times are wall times on a machine that was doing other work in
+both cases; hifiasm's own CPU time for HG003 was 256 minutes, pbhifiasm's
+69.)
+
+Where it differs: hifiasm leaves a 47 kb contig beside a 598 kb one on
+the second haplotype; pbhifiasm joins the two into one of 647 kb and has
+the 47 kb sequence on the first haplotype as well. Flagger's flagged
+share of that assembly is 2.14 % against 1.87 %; every other figure of
+the stage is equal, as the contigs are. So the output is hifiasm's nearly
+everywhere, not always, and the one difference found is on the sample
+with the least coverage. Outside the stage, HG003's reads with 24
+threads: 6 min 22 s and 21 GB against hifiasm's 17 GB, twice the same
+bytes. A trio child is refused (pbhifiasm has no trio binning).
+What a 20x genome takes, and how often a whole assembly differs, the dev
+machine cannot say: PacBio's figure is minutes on 64 cores at 78 GiB,
+against two hours on 48 cores for hifiasm on the cluster.
 
 The same test fixed three other things of the stage. The reads' `MM` and
 `ML` tags reach the alignment through `samtools fastq -T` and

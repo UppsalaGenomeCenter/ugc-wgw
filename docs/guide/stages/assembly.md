@@ -118,9 +118,21 @@ call cache re-uses them for siblings. The read alignment is an output
 since 0.21.0; `keep_read_alignment = false` under `stage_inputs.assembly`
 turns it back into an intermediate. Measured on chr20: 1.3 GB for 1.5 GB
 of read BAM, so plan for about the size of the read BAMs again per sample.
-The aligner of this step is minimap2 and stays so: pbweave was tried and
-puts every read of a stretch where the haplotypes are identical on the
-first haplotype, which distorts both Flagger and the pileup (chapter 15).
+The aligner of this step is minimap2 and stays so: pblab's aligner
+(pbweave, then pbalign) was tried twice and puts every read of a stretch
+where the haplotypes are identical on the first haplotype, which distorts
+both Flagger and the pileup (chapter 15).
+
+**The assembler is a project choice.** `assembler` is `hifiasm` unless
+the project says `pbhifiasm` (`ugc-wgw init --assembler pbhifiasm`, the
+`pblab` profile, or `"assembler"` in `config.json`; chapter 05): PacBio's
+reimplementation of hifiasm from its pblab release, a preview. It takes
+the same reads and writes the same files, so the stage after it is
+unchanged; `hifiasm_threads` and `hifiasm_mem_gb` are its request too,
+the telomere motif and the extra parameters do not apply to it. It has no
+trio binning: a sample with both parents' reads is refused with it. On
+the chr20 reads of the smoke its contigs were the same sequences as
+hifiasm 0.25.0's in a third of the time (chapter 15).
 
 **The hifiasm command is frozen.** miniwdl keys its call cache on a task's
 command and inputs, so anything that changes the hifiasm command line (the

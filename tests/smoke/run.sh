@@ -35,13 +35,15 @@
 #                                              and refine; tables under logs/validate-<stamp>/ and the row for VALIDATION.md;
 #                                              reports only, unless --min-f1 sets a floor
 #   run.sh eval <name> [compare]               a second project (project-<name>/, results-<name>/) with other tools on the
-#                                              same data: pblab (pbweave + pbdv on
-#                                              a GPU), pblab-cpu, pbdv, pbdv-cpu, pbweave. Its standalone phase and
+#                                              same data: pblab (pbalign + pbdv on
+#                                              a GPU), pblab-cpu, pbdv, pbdv-cpu, pbalign; pbhifiasm (the assembly stage of
+#                                              every member with pblab's assembler: contigs, QC columns and resources beside
+#                                              the production assemblies). For the read tools: its standalone phase and
 #                                              validate, then per member against the production project: truvari bench of
 #                                              the phased SV VCFs, the PASS small variants and TRGT allele lengths shared
 #                                              and not, the per-sample digests side by side (compare_runs.py) and the
 #                                              changed tasks' resources (ugc-wgw usage); "compare" repeats the comparison
-#                                              alone on the finished runs; init accepts --profile NAME and --aligner too
+#                                              alone on the finished runs; init accepts --profile NAME, --aligner and --assembler too
 #
 # Environment:
 #   UGC_WGW_SMOKE_DIR   root with data/ and references/ from prepare.sh (default: $HOME/ugc-smoke);
@@ -111,7 +113,7 @@ gpu_flavour() { case "$1" in gpu|parabricks|pbdv) return 0 ;; *) return 1 ;; esa
 # ---- init --------------------------------------------------------------------
 cmd_init() {
   local install="" code="$repo" miniwdl="$repo/.venv/bin/miniwdl" cfg="" sif="$repo/bundle/out/sif-cache" inflight="" force=0
-  local deepvariant=cpu gpu_type="" parabricks_gpus="" hifiasm_threads="" profile="" aligner=""
+  local deepvariant=cpu gpu_type="" parabricks_gpus="" hifiasm_threads="" profile="" aligner="" assembler=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --install) install="$2"; shift 2 ;;
@@ -122,6 +124,7 @@ cmd_init() {
       --inflight) inflight="$2"; shift 2 ;;
       --deepvariant) deepvariant="$2"; shift 2 ;;
       --aligner) aligner="$2"; shift 2 ;;
+      --assembler) assembler="$2"; shift 2 ;;
       --gpu-type) gpu_type="$2"; shift 2 ;;
       --parabricks-gpus) parabricks_gpus="$2"; shift 2 ;;
       --hifiasm-threads) hifiasm_threads="$2"; shift 2 ;;
@@ -183,6 +186,7 @@ cmd_init() {
   [ -z "$parabricks_gpus" ] || gpu_args+=(--parabricks-gpus "$parabricks_gpus")
   [ -z "$profile" ] || gpu_args+=(--profile "$profile")
   [ -z "$aligner" ] || gpu_args+=(--aligner "$aligner")
+  [ -z "$assembler" ] || gpu_args+=(--assembler "$assembler")
   if gpu_flavour "$deepvariant" && ! grep -q -- '--nv' "$cfg"; then
     log "warning: $cfg has no --nv in [singularity] run_options; the GPU tasks will not see a device (site.cfg SINGULARITY_NV=1)"
   fi
@@ -727,19 +731,20 @@ PY
 # the evaluations: <name> -> the init options of its project, and the tasks whose resources the comparison prints
 eval_init_args() {
   case "$1" in
-    pblab) echo "--aligner pbweave --deepvariant pbdv" ;;        # what the pblab profile sets, as flags (a flag wins over a profile)
-    pblab-cpu) echo "--aligner pbweave --deepvariant pbdv-cpu" ;;
+    pblab) echo "--aligner pbalign --deepvariant pbdv" ;;        # what the pblab profile sets for the read stages, as flags (a flag wins over a profile)
+    pblab-cpu) echo "--aligner pbalign --deepvariant pbdv-cpu" ;;
     pbdv) echo "--deepvariant pbdv" ;;                           # the caller alone: alignments replay from the cache
     pbdv-cpu) echo "--deepvariant pbdv-cpu" ;;
-    pbweave) echo "--aligner pbweave" ;;                         # the aligner alone, DeepVariant on its BAM
+    pbalign) echo "--aligner pbalign" ;;                         # the aligner alone, DeepVariant on its BAM
+    pbhifiasm) echo "--assembler pbhifiasm" ;;                   # the assembler: the assembly stage of every member
     *) return 1 ;;
   esac
 }
-eval_tasks() { echo "pbmm2|pbweave|deepvariant|pbdv|pbsamoa_merge"; }
+eval_tasks() { echo "pbmm2|pbalign|pbweave|deepvariant|pbdv|pbsamoa_merge|hifiasm"; }
 
 cmd_eval() {  # cmd_eval <name> [compare]: a second project with the evaluation's tools, its standalone phase, validate, then the comparison; "compare" = the comparison alone, on finished runs
   local what=${1:-} step=${2:-} init_args
-  init_args=$(eval_init_args "$what") || die "eval: the known evaluations: pblab pblab-cpu pbdv pbdv-cpu pbweave"
+  init_args=$(eval_init_args "$what") || die "eval: the known evaluations: pblab pblab-cpu pbdv pbdv-cpu pbalign pbhifiasm"
   [ -z "$step" ] || [ "$step" = compare ] || die "eval: the second word is 'compare' or nothing"
   [ -z "$variant" ] || die "eval: run it without UGC_WGW_SMOKE_VARIANT (it sets the variant itself)"
   set_ugc   # the production project is the base of the comparison
@@ -747,13 +752,106 @@ cmd_eval() {  # cmd_eval <name> [compare]: a second project with the evaluation'
     log "eval $what: project-$what (init $init_args; the same data, references, cache and SIFs), then the comparison with $project"
     # shellcheck disable=SC2086  # the options are words
     UGC_WGW_SMOKE_VARIANT=$what "$0" init --force $init_args
-    UGC_WGW_SMOKE_VARIANT=$what "$0" all standalone || log "eval $what: the standalone phase reported failures (see above); comparing what finished"
-    UGC_WGW_SMOKE_VARIANT=$what "$0" validate || log "eval $what: validate did not finish (see above)"
+    if [ "$what" = pbhifiasm ]; then
+      # the assembly stage alone, member by member: what the assembler writes decides everything after it
+      local m
+      for m in $(members); do
+        UGC_WGW_SMOKE_VARIANT=$what "$0" assembly "$m" || log "eval $what: assembly of $m failed (see above); comparing what finished"
+      done
+    else
+      UGC_WGW_SMOKE_VARIANT=$what "$0" all standalone || log "eval $what: the standalone phase reported failures (see above); comparing what finished"
+      UGC_WGW_SMOKE_VARIANT=$what "$0" validate || log "eval $what: validate did not finish (see above)"
+    fi
   else
     [ -d "$smoke/project-$what/.ugc-wgw" ] || die "eval: no project-$what yet; run 'eval $what' first"
     log "eval $what: the comparison alone (project-$what against $project)"
   fi
-  eval_compare "$what" "$results" "$smoke/results-$what" "$smoke/project-$what"
+  if [ "$what" = pbhifiasm ]; then
+    eval_compare_assembly "$what" "$results" "$smoke/results-$what" "$smoke/project-$what"
+  else
+    eval_compare "$what" "$results" "$smoke/results-$what" "$smoke/project-$what"
+  fi
+}
+
+eval_compare_assembly() {  # <what> <base results> <comp results> <comp project>: per member and haplotype the contigs of both assemblies (count, bases, N50, whether the sequences are the same set), the stage's own QC columns side by side, the assemblers' resources
+  local what=$1 base=$2 comp=$3 comp_project=$4
+  local code stamp out m
+  code=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["code_dir"])' "$project/.ugc-wgw/config.json")
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  out=$smoke/logs/eval-$what-$stamp
+  mkdir -p "$out"
+  : > "$out/pairs.tsv"
+  for m in $(members); do
+    # the newest assembly run of each project, whatever its version
+    printf '%s\t%s\t%s\n' "$m" \
+      "$(find "$base/samples/$m" -maxdepth 4 -path '*/assembly/current' 2>/dev/null | sort -V | tail -1)" \
+      "$(find "$comp/samples/$m" -maxdepth 4 -path '*/assembly/current' 2>/dev/null | sort -V | tail -1)" >> "$out/pairs.tsv"
+  done
+  python3 - "$out/pairs.tsv" "$what" > "$out/assemblies.tsv" <<'PY'
+import glob, gzip, hashlib, sys
+def contigs(run, pattern):
+    seqs, cur = [], []
+    files = sorted(glob.glob(f"{run}/out/{pattern}"))
+    if not run or not files:
+        return None
+    with gzip.open(files[0], "rt") as fh:
+        for line in fh:
+            if line.startswith(">"):
+                if cur:
+                    seqs.append("".join(cur))
+                cur = []
+            else:
+                cur.append(line.strip().upper())
+    if cur:
+        seqs.append("".join(cur))
+    lengths = sorted((len(s) for s in seqs), reverse=True)
+    total, run_sum, n50 = sum(lengths), 0, 0
+    for n in lengths:
+        run_sum += n
+        if run_sum * 2 >= total:
+            n50 = n
+            break
+    return len(seqs), total, n50, hashlib.md5("\n".join(sorted(seqs)).encode()).hexdigest()
+print("member\tsequence\tbase_contigs\tcomp_contigs\tbase_bp\tcomp_bp\tbase_n50\tcomp_n50\tsame_sequences")
+for line in open(sys.argv[1]):
+    m, base, comp = line.rstrip("\n").split("\t")
+    for name, pattern in (("hap1", "hap_fastas/0/*.gz"), ("hap2", "hap_fastas/1/*.gz"), ("primary", "primary_fasta/*.gz")):
+        a, b = contigs(base, pattern), contigs(comp, pattern)
+        if a is None or b is None:
+            print(f"{m}\t{name}\t{a[0] if a else 'NA'}\t{b[0] if b else 'NA'}\tNA\tNA\tNA\tNA\tNA")
+            continue
+        print(f"{m}\t{name}\t{a[0]}\t{b[0]}\t{a[1]}\t{b[1]}\t{a[2]}\t{b[2]}\t{'yes' if a[3] == b[3] else 'no'}")
+PY
+  log "eval: the production assemblies against $what's ($out/assemblies.tsv):"
+  column -t -s "$(printf '\t')" "$out/assemblies.tsv" >&2
+  # the stage's own QC columns of both projects
+  local -a ids; mapfile -t ids < <(members)
+  "$code/bin/ugc-wgw" --project "$project" summary --mode assembly --any-version --samples "${ids[@]}" --out-dir "$out/digests-base" > "$out/summary-base.log" 2>&1 \
+    || log "eval: summary of the production project failed (see $out/summary-base.log)"
+  "$code/bin/ugc-wgw" --project "$comp_project" summary --mode assembly --any-version --samples "${ids[@]}" --out-dir "$out/digests-$what" > "$out/summary-$what.log" 2>&1 \
+    || log "eval: summary of project-$what failed (see $out/summary-$what.log)"
+  python3 - "$out/digests-base" "$out/digests-$what" "$what" "${ids[@]}" > "$out/qc.tsv" <<'PY'
+import json, os, sys
+a_dir, b_dir, what = sys.argv[1:4]
+keys = ("assembler", "assembler_version")
+summ = ("contigs", "hap_length_min", "hap_length_max", "ng50_min", "flagger_non_hap_pct")
+print("member\tmetric\tproduction\t" + what)
+for m in sys.argv[4:]:
+    docs = []
+    for d in (a_dir, b_dir):
+        p = os.path.join(d, f"{m}.summary.json")
+        docs.append((json.load(open(p)).get("assembly") or {}) if os.path.exists(p) else {})
+    for k in keys:
+        print(f"{m}\t{k}\t{docs[0].get(k)}\t{docs[1].get(k)}")
+    for k in summ:
+        print(f"{m}\t{k}\t{(docs[0].get('summary') or {}).get(k)}\t{(docs[1].get('summary') or {}).get(k)}")
+PY
+  log "eval: the assembly stage's QC, production against $what ($out/qc.tsv):"
+  column -t -s "$(printf '\t')" "$out/qc.tsv" >&2
+  log "eval: the assemblers' resources (ugc-wgw usage --by task; without sacct the memory is an estimate):"
+  "$code/bin/ugc-wgw" --project "$project" --color never usage --mode assembly --by task --any-version 2>/dev/null | grep -E '^task|hifiasm' >&2 || true
+  "$code/bin/ugc-wgw" --project "$comp_project" --color never usage --mode assembly --by task --any-version 2>/dev/null | grep -E 'hifiasm' >&2 || true
+  log "eval $what: tables under $out"
 }
 
 cmd_entry() {  # the entry kinds: a variant project whose members enter as an aligned BAM (HG002b) and as BAM + VCFs (HG003v); then a bad VCF
@@ -825,6 +923,11 @@ cmd_entry() {  # the entry kinds: a variant project whose members enter as an al
   return $rc
 }
 
+# the newest run of a stage in a results tree, whatever its version: the production project is not rerun for an evaluation
+newest_run() {  # <results> <member> <stage>
+  find "$1/samples/$2" -mindepth 3 -maxdepth 3 -path "*/$3/current" 2>/dev/null | sort -V | tail -1
+}
+
 eval_compare() {  # <what> <base results> <comp results> <comp project>: per member truvari bench of the phased SV VCFs, the small-variant and TRGT call sets and the digests side by side; the changed tasks' resources
   local what=$1 base=$2 comp=$3 comp_project=$4
   local code version stamp out truvari_sif base_sif tasks
@@ -848,8 +951,8 @@ print(m["fasta"])' "$project/.ugc-wgw/config.json")
   local m b c
   printf 'member\tscope\tbase_calls\tcomp_calls\tTP_base\tTP_comp\tFP\tFN\tprecision\trecall\tF1\tgt_concordance\n' > "$out/sv.tsv"
   for m in $(members); do
-    b=$(find "$base/samples/$m/$version/singleton/current/out/phased_sv_vcf" -name '*.vcf.gz' 2>/dev/null | head -1)
-    c=$(find "$comp/samples/$m/$version/singleton/current/out/phased_sv_vcf" -name '*.vcf.gz' 2>/dev/null | head -1)
+    b=$(find "$(newest_run "$base" "$m" singleton)/out/phased_sv_vcf" -name '*.vcf.gz' 2>/dev/null | head -1 || true)
+    c=$(find "$(newest_run "$comp" "$m" singleton)/out/phased_sv_vcf" -name '*.vcf.gz' 2>/dev/null | head -1 || true)
     if [ -z "$b" ] || [ -z "$c" ]; then log "eval: $m has no phased SV VCF in both projects; skipped"; continue; fi
     # truvari wants the index next to the VCF; the run keeps it in its own output directory (phased_sv_vcf_index)
     mkdir -p "$out/in-$m"
@@ -880,7 +983,7 @@ PY
   local kind q side run f
   for m in $(members); do
     for side in base comp; do
-      if [ "$side" = base ]; then run=$base/samples/$m/$version/singleton/current/out; else run=$comp/samples/$m/$version/singleton/current/out; fi
+      if [ "$side" = base ]; then run=$(newest_run "$base" "$m" singleton)/out; else run=$(newest_run "$comp" "$m" singleton)/out; fi
       f=$(find "$run/phased_small_variant_vcf" -name '*.vcf.gz' 2>/dev/null | head -1)
       [ -z "$f" ] || apptainer exec --bind "$smoke","$code" "$base_sif" bcftools query --include '(FILTER="PASS" || FILTER=".") && GT="alt"' \
           --format '%CHROM\t%POS\t%REF\t%ALT[\t%GT]\n' "$f" 2>/dev/null | tr '|' '/' | sed 's#\t1/0$#\t0/1#' | LC_ALL=C sort > "$out/in-$m/small.$side.txt"

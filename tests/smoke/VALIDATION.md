@@ -69,3 +69,11 @@ image and command, differs in 78 to 89 PASS records of 155,567 for HG002
 differs from 2.3.0 in one breakend pair and one insertion's length at
 chr20:28.56 Mb in two of the four members.
 
+pblab 20261126b (0.27.0 in development; `run.sh eval pblab`): pbalign,
+the renamed pbweave, with pbdv on a GPU. The scores are those of pbweave
+with pbdv on 2026-11-11, with sawfish 2.3.1 behind it now.
+
+| date | ugc-wgw | upstream | run | small-variant caller | SV caller | SNV R / P / F1 | indel R / P / F1 | SV bench R / P / F1 | SV refine R / P / F1 | SV GT concordance (bench) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-11-29 | 0.26.0 | v4.1.0 | HG002 singleton (chr20, pbalign) | pbdv (gpu; DeepVariant 1.10.0 model) | sawfish 2.3.1 | 0.9979 / 0.9988 / 0.9984 | 0.9516 / 0.9488 / 0.9502 | 0.8067 / 0.8668 / 0.8357 | 0.9239 / 0.9284 / 0.9261 | 0.9091 |
+

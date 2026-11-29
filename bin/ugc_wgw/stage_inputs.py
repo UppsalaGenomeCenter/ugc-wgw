@@ -181,6 +181,7 @@ SOURCES: dict[str, dict[str, Source]] = {
     },
     "assembly": {
         **_COMMON, **_REGISTRY,
+        "assembler": (CONFIG, "assembler, when it is not hifiasm"),
         "sample_id": (DRIVER, "sample sheet"),
         "hifi_reads": (DRIVER, "sample sheet"),
         "father_id": (DRIVER, "sample sheet, trios only (assembly_use_parents)"),

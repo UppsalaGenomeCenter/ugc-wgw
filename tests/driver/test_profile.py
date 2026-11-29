@@ -39,7 +39,7 @@ class ProfileTest(unittest.TestCase):
             doc = json.loads((REPO / "backends" / "hpc" / "profiles" / f"{name}.json").read_text())
             self.assertEqual(cfg.stage_inputs, doc.get("stage_inputs", {}))
             if name == "pblab":
-                self.assertEqual((cfg.aligner, cfg.deepvariant), ("pbweave", "pbdv"))
+                self.assertEqual((cfg.aligner, cfg.deepvariant, cfg.assembler), ("pbalign", "pbdv", "pbhifiasm"))
             self.assertEqual((cfg.max_inflight, cfg.deepvariant), (doc.get("max_inflight", 4), doc.get("deepvariant", "cpu")))
             self.assertEqual(cfg.gpu_type, doc.get("gpu_type", ""))
             self.assertEqual(cfg.profile["name"], name)
@@ -135,7 +135,8 @@ class ProfileTest(unittest.TestCase):
         (until 0.19.1); a key added to PROFILE_KEYS has to be added here."""
         values: dict[str, object] = {
             "max_inflight": 7, "poll_interval": 11, "assembly_use_parents": False, "pangenome_sv_cohort": "ROUND1",
-            "graph_gt_cohort": "P200", "methyl_label_columns": ["batch"], "methyl_genes_of_interest": ["FMR1"], "deepvariant": "pbdv", "aligner": "pbweave",
+            "graph_gt_cohort": "P200", "methyl_label_columns": ["batch"], "methyl_genes_of_interest": ["FMR1"], "deepvariant": "pbdv", "aligner": "pbalign",
+            "assembler": "pbhifiasm",
             "gpu_type": "l40s", "parabricks_gpus": 2, "stage_inputs": {"ugc_wgw_cohort_merge": {"sv_merge_method": "bcftools"}},
             "prices": {"cpu_hour": 0.14, "currency": "SEK"}, "summary_thresholds": {"depth_mean_min": 18},
             "input_thresholds": {"file_reads_min": 500, "sample_gbases_min": 0}, "resource_retry_max": 1, "resource_retry_factor": 1.5,

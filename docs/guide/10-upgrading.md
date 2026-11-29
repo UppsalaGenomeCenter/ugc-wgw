@@ -246,9 +246,32 @@ ugc_wgw_cactus_chrom_*	-	-	3-00:00:00	-	-
 or give the tasks rows of their own (the construct and the align step are
 the long ones). `chrom_mem_gb_floor` in a project's `stage_inputs` keeps
 its meaning; the request now also grows with the cohort
-(`chrom_mem_gb_per_gb`), so a floor that was raised for a large cohort
-can go. `construct_members` is unset unless you set it: every member
+(`chrom_mem_gb_per_gb`). In 0.26.0 that rule is too low from about 200
+members on (136 GB for 200 members of chr20, where the step peaked at
+145 GiB on 48 cores): keep a raised floor until 0.27.0, whose rule is
+twice as steep. `construct_members` is unset unless you set it: every member
 builds the SV graph, as before.
+
+## pblab 20261126b (0.27.0): pbweave is pbalign, and an assembler
+
+The optional pblab tools moved to PacBio's release 20261126b. Projects
+that never chose them are not touched.
+
+- `"aligner": "pbweave"` in a project's `config.json` keeps working and
+  now runs pbalign, the same aligner under its new name and a newer
+  build. Results made with pbweave stay valid and are read with
+  `--any-version`; a sample submitted again is aligned and called anew
+  (a new image is a new cache key), and a cohort that holds members of
+  both builds shows `mixed_tools`.
+- Nested stage inputs and policy rows that name the task change with it:
+  `upstream.ugc_wgw_pbweave_align.threads` is
+  `upstream.ugc_wgw_pbalign_align.threads`, and a row
+  `ugc_wgw_pbweave_align` in `resources.tsv` matches nothing.
+- `pbdv` needs a GPU of compute capability 7.5 or newer in this release
+  (7.0 before).
+- New and optional: `"assembler": "pbhifiasm"` (chapter 05). A project
+  initialised with the `pblab` profile before 0.27.0 does not have the
+  key; the profile sets it only at `init`.
 
 ## When to re-initialise instead
 

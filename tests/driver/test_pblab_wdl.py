@@ -1,4 +1,5 @@
-"""The pblab task file: the CPU and GPU variants of the pbdv task are one command, and the image is pinned."""
+"""The pblab task file: the CPU and GPU variants of the pbdv task are one command, the aligner and the assembler
+deliver what pbmm2 and hifiasm do, and the image is pinned."""
 import re
 import unittest
 
@@ -38,13 +39,33 @@ class PblabWdlTest(unittest.TestCase):
             self.assertEqual(cmd.count("--remove FORMAT/PS"), 2)     # VCF and gVCF: unphased, no phase set
             self.assertEqual(cmd.count("--new-gt u"), 2)
             self.assertIn('--sample-name "~{sample_id}"', cmd)
-        align = command("ugc_wgw_pbweave_align")
-        for flag in ("--preset HIFI", '--sample "~{sample_id}"', "--sort", "--unmapped", "--min-length 50", "--max-memory"):
+        align = command("ugc_wgw_pbalign_align")
+        for flag in ("pbalign index", "reference.pai", "--preset HIFI", '--sample "~{sample_id}"', "--sort", "--unmapped", "--max-memory"):
             self.assertIn(flag, align)
-        self.assertIn("--remove-tag HP,PS,PC", align)                # pbweave has no --strip-tags
+        for gone in ("pbweave", 'true="--strip"', "--min-length", ".wvi"):   # pblab 20261126b: the tool's new name, two options less
+            self.assertNotIn(gone, align)
+        # pbalign has neither --strip-tags nor --strip: the old phase and the kinetics go in a second pass
+        self.assertIn('drop="HP,PS,PC"', align)
+        self.assertIn("fi,fn,fp,ri,rn,rp,ip,pw", align)
+        self.assertIn('--remove-tag "${drop}"', align)
+
+    def test_pbhifiasm_delivers_what_the_hifiasm_task_does(self):
+        hifiasm = (REPO / "workflows" / "ugc_wgw" / "assembly" / "hifiasm.wdl").read_text()
+        body = task("ugc_wgw_pbhifiasm_assemble")
+        for out in ("assembly_hap_gfas", "assembly_primary_gfas", "assembly_noseq_gfas", "assembly_lowQ_beds", "File version"):
+            self.assertIn(out, hifiasm, out)
+            self.assertIn(out, body, out)
+        self.assertIn('String prefix = "~{sample_id}.asm"', body)     # the same prefix: the stage's file names do not change
+        cmd = command("ugc_wgw_pbhifiasm_assemble")
+        for flag in ("--num-threads ~{threads}", '--prefix "~{prefix}"', "reads.fofn"):
+            self.assertIn(flag, cmd)
+        self.assertNotIn("yak", body)                                 # no trio binning: the entrypoint refuses the combination
+        entry = (REPO / "workflows" / "ugc_wgw_assembly.wdl").read_text()
+        self.assertIn('assembler == "pbhifiasm" && is_trio', entry)
+        self.assertIn('assembler == "pbhifiasm" && !is_trio', entry)
 
     def test_one_image_by_digest_in_the_manifest(self):
         pins = set(re.findall(r'docker: "~\{ugc_wgw_container_registry\}/(pblab@sha256:[0-9a-f]{64})"', WDL))
         self.assertEqual(len(pins), 1, pins)
-        self.assertEqual(WDL.count("docker:"), 3)
+        self.assertEqual(WDL.count("docker:"), 4)
         self.assertIn("/" + pins.pop(), (REPO / "image_manifest.ugc-wgw.txt").read_text())

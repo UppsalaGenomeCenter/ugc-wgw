@@ -13,6 +13,7 @@ import "ugc_wgw/assembly/gfatools.wdl" as Gfatools
 import "ugc_wgw/assembly/hifiasm.wdl" as Hifiasm
 import "ugc_wgw/assembly/yak.wdl" as Yak
 import "ugc_wgw/fail.wdl" as Fail
+import "ugc_wgw/pblab/pblab.wdl" as PbLab
 import "ugc_wgw/provenance.wdl" as Provenance
 
 workflow ugc_wgw_assembly {
@@ -102,7 +103,7 @@ workflow ugc_wgw_assembly {
       description: "Sample ID; output prefix is <sample_id>.asm"
     }
     assembler: {
-      description: "The assembler behind the output contract; only hifiasm is implemented, anything else fails at the start"
+      description: "The assembler behind the output contract: hifiasm (default) or pbhifiasm (pblab, preview: a reimplementation of hifiasm; HiFi-only samples, since it has no trio binning); anything else, and pbhifiasm with both parents' reads, fails at the start"
     }
     hifiasm_telomere_motif: {
       description: "hifiasm --telo-m motif (CCCTAA for human); an empty string disables telomere identification. Changing it changes the hifiasm command and so the call-cache key of every sample"
@@ -313,9 +314,25 @@ workflow ugc_wgw_assembly {
   String? hifiasm_params = if is_trio then hifiasm_params_trio else hifiasm_extra_params
 
   # the assembler seam: the contract below is all the rest of the stage and the later stages read
-  if (assembler != "hifiasm") {
+  if (assembler != "hifiasm" && assembler != "pbhifiasm") {
     call Fail.ugc_wgw_fail { input:  # !UnusedCall
-      message = "assembler '" + assembler + "' is not implemented (only hifiasm)",
+      message = "assembler '" + assembler + "' is not implemented (hifiasm, pbhifiasm)",
+      runtime_attributes = default_runtime_attributes
+    }
+  }
+  if (assembler == "pbhifiasm" && is_trio) {
+    call Fail.ugc_wgw_fail as fail_pbhifiasm_trio { input:  # !UnusedCall
+      message = "assembler 'pbhifiasm' has no trio binning: a sample with both parents' reads is assembled with hifiasm",
+      runtime_attributes = default_runtime_attributes
+    }
+  }
+  if (assembler == "pbhifiasm" && !is_trio) {
+    call PbLab.ugc_wgw_pbhifiasm_assemble { input:
+      sample_id = sample_id,
+      reads_fastas = samtools_fasta_child.fasta,
+      threads = hifiasm_threads,
+      mem_gb = hifiasm_mem_gb,
+      ugc_wgw_container_registry = ugc_wgw_container_registry,
       runtime_attributes = default_runtime_attributes
     }
   }
@@ -333,7 +350,7 @@ workflow ugc_wgw_assembly {
       runtime_attributes = default_runtime_attributes
     }
   }
-  Array[File] hap_gfas = select_first([ugc_wgw_hifiasm_assemble.assembly_hap_gfas])
+  Array[File] hap_gfas = select_first([ugc_wgw_hifiasm_assemble.assembly_hap_gfas, ugc_wgw_pbhifiasm_assemble.assembly_hap_gfas])
 
   # <sample_id>.asm.<bp|dip>.hap1.p_ctg.gfa -> hap1; the glob is lexicographic, so hap1 comes first
   scatter (gfa in hap_gfas) {
@@ -345,7 +362,7 @@ workflow ugc_wgw_assembly {
   Array[String] labels = if is_trio then ["pat", "mat"] else ["hap1", "hap2"]
 
   # the primary contigs of a HiFi-only run (hifiasm writes none when trio-binning)
-  Array[File] primary_gfas = select_first([ugc_wgw_hifiasm_assemble.assembly_primary_gfas])
+  Array[File] primary_gfas = select_first([ugc_wgw_hifiasm_assemble.assembly_primary_gfas, ugc_wgw_pbhifiasm_assemble.assembly_primary_gfas])
   scatter (gfa in primary_gfas) {
     call Gfatools.ugc_wgw_gfatools_gfa2fa as primary_gfa2fa { input:
       gfa = gfa,
@@ -435,14 +452,14 @@ workflow ugc_wgw_assembly {
 
   output {
     String assembler_used = assembler
-    File assembler_version = select_first([ugc_wgw_hifiasm_assemble.version])
+    File assembler_version = select_first([ugc_wgw_hifiasm_assemble.version, ugc_wgw_pbhifiasm_assemble.version])
     Array[String] haplotype_labels = labels
     Array[File] hap_fastas = ugc_wgw_gfatools_gfa2fa.zipped_fasta
     Array[File] assembly_stats = ugc_wgw_gfatools_gfa2fa.stats
     File? primary_fasta = primary_fa
     File? primary_stats = primary_fa_stats
-    Array[File] assembly_noseq_gfas = select_first([ugc_wgw_hifiasm_assemble.assembly_noseq_gfas])
-    Array[File] assembly_lowQ_beds = select_first([ugc_wgw_hifiasm_assemble.assembly_lowQ_beds])
+    Array[File] assembly_noseq_gfas = select_first([ugc_wgw_hifiasm_assemble.assembly_noseq_gfas, ugc_wgw_pbhifiasm_assemble.assembly_noseq_gfas])
+    Array[File] assembly_lowQ_beds = select_first([ugc_wgw_hifiasm_assemble.assembly_lowQ_beds, ugc_wgw_pbhifiasm_assemble.assembly_lowQ_beds])
     File flagger_bed = ugc_wgw_flagger_hmm.prediction_bed
     File flagger_summary = ugc_wgw_flagger_hmm.summary_tsv
     File contig_qc = ugc_wgw_assembly_contig_qc.contig_qc

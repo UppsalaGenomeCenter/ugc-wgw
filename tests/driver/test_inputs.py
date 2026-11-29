@@ -94,11 +94,11 @@ class InputsTest(unittest.TestCase):
         self.assertNotIn("aligner", d)                       # a default project keeps the inputs document it always had
         self.assertNotIn("use_pbdv", d)
         self.assertEqual(tools("singleton", doc), {"aligner": "pbmm2", "small_variant_caller": "deepvariant", "small_variant_device": "cpu"})
-        self.cfg.aligner = "pbweave"                          # the aligner alone
+        self.cfg.aligner = "pbalign"                          # the aligner alone
         doc = inputs.generate(self.ctx("sample", "S1"), "singleton")[0]
         d = self.check_doc("singleton", doc)
-        self.assertEqual((d["aligner"], d["use_gpu"], d.get("use_pbdv")), ("pbweave", False, None))
-        self.assertEqual(tools("singleton", doc)["aligner"], "pbweave")
+        self.assertEqual((d["aligner"], d["use_gpu"], d.get("use_pbdv")), ("pbalign", False, None))
+        self.assertEqual(tools("singleton", doc)["aligner"], "pbalign")
         self.cfg.aligner, self.cfg.deepvariant = "pbmm2", "pbdv"   # the caller alone, on a GPU
         doc = inputs.generate(self.ctx("sample", "S1", "joint"), "upstream")[0]
         d = self.check_doc("upstream", doc)
@@ -106,11 +106,11 @@ class InputsTest(unittest.TestCase):
         self.assertNotIn(inputs.PARABRICKS_GPUS_INPUT, d)
         self.assertEqual(tools("upstream", doc), {"aligner": "pbmm2", "small_variant_caller": "pbdv", "small_variant_device": "gpu"})
         self.assertEqual(tools("upstream", doc, "bam")["aligner"], "external")   # an aligned BAM came with the sample
-        self.cfg.aligner, self.cfg.deepvariant = "pbweave", "pbdv-cpu"   # both, without a GPU
+        self.cfg.aligner, self.cfg.deepvariant = "pbalign", "pbdv-cpu"   # both, without a GPU
         doc = inputs.generate(self.ctx("sample", "S1"), "singleton")[0]
         d = self.check_doc("singleton", doc)
-        self.assertEqual((d["aligner"], d["use_gpu"], d["use_pbdv"]), ("pbweave", False, True))
-        self.assertEqual(tools("singleton", doc), {"aligner": "pbweave", "small_variant_caller": "pbdv", "small_variant_device": "cpu"})
+        self.assertEqual((d["aligner"], d["use_gpu"], d["use_pbdv"]), ("pbalign", False, True))
+        self.assertEqual(tools("singleton", doc), {"aligner": "pbalign", "small_variant_caller": "pbdv", "small_variant_device": "cpu"})
         self.cfg.stage_inputs = {"ugc_wgw_singleton": {"aligner": "pbmm2"}}   # an override is told as it ran
         doc = inputs.generate(self.ctx("sample", "S1"), "singleton")[0]
         self.assertEqual(tools("singleton", doc)["aligner"], "pbmm2")
@@ -126,15 +126,45 @@ class InputsTest(unittest.TestCase):
             self.cfg.deepvariant = mode
             self.assertEqual(bool(engine.run_env(self.cfg)), expect, mode)
         # validation, in the config and in a profile
-        self.assertEqual(config.check_aligner(" PBweave "), "pbweave")
+        self.assertEqual(config.check_aligner(" PBalign "), "pbalign")
+        self.assertEqual(config.check_aligner(" PBweave "), "pbalign")   # pblab's name for it until release 20261021
         for bad in ("bwa", "", "minimap2"):
             with self.assertRaises(UgcError):
                 config.check_aligner(bad)
         self.assertEqual(config.check_deepvariant("pbdv-cpu"), "pbdv-cpu")
-        self.cfg.aligner, self.cfg.deepvariant = "pbweave", "pbdv"
+        self.cfg.aligner, self.cfg.deepvariant = "pbweave", "pbdv"      # a config.json written before 0.27.0
         config.save(self.cfg)
         again = config.load(self.cfg.project_dir)
-        self.assertEqual((again.aligner, again.deepvariant), ("pbweave", "pbdv"))
+        self.assertEqual((again.aligner, again.deepvariant), ("pbalign", "pbdv"))
+        self.cfg.aligner = "pbmm2"
+
+    def test_assembler_choice(self):
+        """assembler: written to the assembly inputs only when it is not hifiasm; pbhifiasm refuses a trio."""
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")[0])
+        self.assertNotIn("assembler", d)                     # a default project keeps the inputs document it always had
+        self.cfg.assembler = "pbhifiasm"
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")[0])
+        self.assertEqual(d["assembler"], "pbhifiasm")
+        with self.assertRaisesRegex(UgcError, "assembly of K1: pbhifiasm has no trio binning"):
+            inputs.generate(self.ctx("sample", "K1", "assembly"), "assembly")
+        self.cfg.assembly_use_parents = False                # the child alone is an ordinary HiFi-only sample
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "K1", "assembly"), "assembly")[0])
+        self.assertEqual((d["assembler"], "father_id" in d), ("pbhifiasm", False))
+        self.cfg.assembly_use_parents = True
+        self.cfg.assembler = "hifiasm"
+        self.cfg.stage_inputs = {"assembly": {"assembler": "pbhifiasm"}}   # the stage input alone works too
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")[0])
+        self.assertEqual(d["assembler"], "pbhifiasm")
+        self.cfg.stage_inputs = {}
+        self.assertEqual(config.check_assembler(" PBhifiasm "), "pbhifiasm")
+        for bad in ("flye", "", "verkko"):
+            with self.assertRaises(UgcError):
+                config.check_assembler(bad)
+        self.cfg.assembler = "pbhifiasm"
+        config.save(self.cfg)
+        self.assertEqual(config.load(self.cfg.project_dir).assembler, "pbhifiasm")
+        self.cfg.assembler = "hifiasm"
+        config.save(self.cfg)
 
     def test_config_keys_round_trip_and_validation(self):
         self.cfg.deepvariant, self.cfg.gpu_type, self.cfg.parabricks_gpus = "gpu", "l40s", 6

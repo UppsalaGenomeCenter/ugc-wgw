@@ -5,6 +5,64 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 0.27.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`, as 0.26.0. One image changed:
+`pblab` is PacBio's pblab release 20261126b.
+
+**The optional pblab tools follow PacBio's new release: `pbalign`
+replaces `pbweave`, and `pbhifiasm` is a second assembler.** Projects
+that never chose pblab's tools are not affected.
+
+- `aligner: pbalign` is the aligner's new name; `pbweave` in an existing
+  project's `config.json` is read as `pbalign`. Its scores against GIAB
+  on chr20 are those of pbweave (with pbdv: SNV F1 0.9984, indel 0.9502).
+- New project key `assembler` (`hifiasm` by default, `pbhifiasm`
+  optional; `ugc-wgw init --assembler`, and part of the `pblab`
+  profile). pbhifiasm is PacBio's preview reimplementation of hifiasm:
+  on four chr20 samples its contigs were sequence-identical to hifiasm
+  0.25.0's for two members and one 47 kb contig apart for a third, in
+  about half the wall time. It has no trio binning: a sample whose
+  parents' reads are registered is refused with it.
+- pbalign sends a read that fits two sequences of the reference equally
+  well to the one that comes first in the FASTA. On GRCh38 such ties are
+  rare; on a diploid assembly they are every stretch the haplotypes
+  share, so the assembly stage keeps aligning reads to their own
+  assembly with minimap2.
+
+**`cohort_pangenome`: the memory of a chromosome's align task grows twice
+as fast with the cohort** (32 GB plus 8 per Gb of haplotype sequence),
+and the join task has a smaller rule of its own. A cohort of 200 members
+on chr20 peaked at 145 GiB, above what 0.26.0 would have asked.
+
+**Upgrading.** Nested stage inputs and policy rows that name
+`ugc_wgw_pbweave_align` now name `ugc_wgw_pbalign_align`. pbdv needs a
+GPU of compute capability 7.5 or newer. A `chrom_mem_gb_floor` raised
+for a large graph cohort can go.
+
+<details>
+<summary>Details</summary>
+
+- pbalign has neither `--strip` nor `--min-length`; the task removes the
+  kinetics tags and, from a haplotagged input, `HP`/`PS`/`PC` in a
+  `samtools view` pass.
+- `ugc_wgw_pbhifiasm_assemble` has the hifiasm task's outputs and
+  prefix; `hifiasm_threads` and `hifiasm_mem_gb` are its request. A
+  cohort page warns `mixed_assemblers` when a graph cohort's members
+  were assembled by both.
+- The tie rule, measured: one sample's chr20 reads on its own diploid
+  assembly give 17,361 MAPQ-0 reads on the first haplotype and 204 on
+  the second with pbalign (minimap2: 8,922 and 8,704); with the
+  haplotypes swapped in the FASTA, 446 and 17,132.
+- New input `chrom_join_mem_gb_per_gb` (2); `chrom_mem_gb_per_gb` is 8
+  (was 4). Guide chapter 15 has the third rung of the chr20 ladder (200
+  members): 30 hours on 48 cores, the serial construct step linear at
+  about 170 s per haplotype.
+- The smoke harness gained `run.sh eval pbalign` and `eval pbhifiasm`.
+
+</details>
+
 ## 0.26.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

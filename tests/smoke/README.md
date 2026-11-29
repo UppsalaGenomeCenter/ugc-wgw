@@ -49,7 +49,7 @@ kept), or the stages that read the new keys fail at their first task with
 
 ## Evaluation profiles
 
-`run.sh eval <name>` (`pblab`, `pblab-cpu`, `pbdv`, `pbdv-cpu`, `pbweave`)
+`run.sh eval <name>` (`pblab`, `pblab-cpu`, `pbdv`, `pbdv-cpu`, `pbalign`; `pbhifiasm` for the assembler)
 initialises a second project on the same data, references, call cache
 and SIF cache (`project-<name>/`, `results-<name>/`;
 `UGC_WGW_SMOKE_VARIANT` names it) with the evaluation's tools, runs the

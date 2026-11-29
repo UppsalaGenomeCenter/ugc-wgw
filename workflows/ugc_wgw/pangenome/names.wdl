@@ -24,7 +24,10 @@ task ugc_wgw_pangenome_names {
         description: "One BED per requested chromosome (whole chromosome), in the chromosomes' order"
       },
       chrom_mem_gb: {
-        description: "JSON object chromosome -> memory (GB) for its align and join tasks: the largest of the floor, the per-100-Mb rule and 32 GB plus chrom_mem_gb_per_gb per Gb of haplotype sequence in the chromosome's graph (every haplotype and the reference, times the chromosome's length)"
+        description: "JSON object chromosome -> memory (GB) for its align task: the largest of the floor, the per-100-Mb rule and 32 GB plus chrom_mem_gb_per_gb per Gb of haplotype sequence in the chromosome's graph (every haplotype and the reference, times the chromosome's length)"
+      },
+      chrom_join_mem_gb: {
+        description: "JSON object chromosome -> memory (GB) for its join task: 16 GB plus chrom_join_mem_gb_per_gb per Gb of haplotype sequence, at least 32"
       },
       construct_genomes: {
         description: "The genome names of the first construct_members members (<safe>.1, <safe>.2), cohort order; empty when every member builds the SV graph"
@@ -55,7 +58,10 @@ task ugc_wgw_pangenome_names {
       description: "Memory (GB) per 100 Mb of chromosome length"
     }
     chrom_mem_gb_per_gb: {
-      description: "Memory (GB) per Gb of haplotype sequence in a chromosome's graph, on top of 32 GB (measured: cactus_consolidated peaks at about 28 GiB plus 2.3 GiB per Gb; 0 leaves the other two rules)"
+      description: "Memory (GB) per Gb of haplotype sequence in a chromosome's graph, on top of 32 GB, for the align task (cactus_consolidated peaked at 33, 55 and 145 GiB for 2.6, 12 and 24 Gb of chr20 haplotypes, the last on 48 cores, the others on 16; 0 leaves the other two rules)"
+    }
+    chrom_join_mem_gb_per_gb: {
+      description: "Memory (GB) per Gb of haplotype sequence, on top of 16 GB, for the join task (its largest step, vg convert, took 4, 17 and 36 GiB for the same three cohorts)"
     }
     construct_members: {
       description: "The first so many members (cohort order) build minigraph's SV graph; unset: every member. Refused below 1 and above the cohort's size"
@@ -73,7 +79,8 @@ task ugc_wgw_pangenome_names {
     Array[String] chromosomes
     Int chrom_mem_gb_floor = 64
     Int chrom_mem_gb_per_100mb = 32
-    Int chrom_mem_gb_per_gb = 4
+    Int chrom_mem_gb_per_gb = 8
+    Int chrom_join_mem_gb_per_gb = 2
     Int? construct_members
     RuntimeAttributes runtime_attributes
   }
@@ -82,7 +89,7 @@ task ugc_wgw_pangenome_names {
     set -euo pipefail
     mkdir -p beds
     python3 - "~{write_lines(sample_ids)}" "~{write_lines(trios)}" "~{ref_index}" "~{write_lines(chromosomes)}" \
-      ~{chrom_mem_gb_floor} ~{chrom_mem_gb_per_100mb} "~{cohort_id}" ~{chrom_mem_gb_per_gb} ~{select_first([construct_members, -1])} <<'PY'
+      ~{chrom_mem_gb_floor} ~{chrom_mem_gb_per_100mb} "~{cohort_id}" ~{chrom_mem_gb_per_gb} ~{select_first([construct_members, -1])} ~{chrom_join_mem_gb_per_gb} <<'PY'
 import json, re, sys
 ids = [l.strip() for l in open(sys.argv[1]) if l.strip()]
 trios = [l.strip() == "true" for l in open(sys.argv[2]) if l.strip()]
@@ -91,7 +98,7 @@ for line in open(sys.argv[3]):
     f = line.split("\t")
     lengths[f[0]] = int(f[1])
 chroms = [l.strip() for l in open(sys.argv[4]) if l.strip()]
-floor, per100, per_gb, construct = int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[8]), int(sys.argv[9])
+floor, per100, per_gb, construct, join_per_gb = int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[8]), int(sys.argv[9]), int(sys.argv[10])
 if construct != -1 and not 1 <= construct <= len(ids):
     sys.exit(f"construct_members is {construct}: it counts the cohort's first members and must lie between 1 and {len(ids)}")
 missing = [c for c in chroms if c not in lengths]
@@ -124,16 +131,19 @@ with open("construct_genomes.txt", "w") as fh:
     if construct != -1 and construct < len(ids):
         for name in safe[:construct]:
             fh.write(f"{name}.1\n{name}.2\n")
-mem = {}
+mem, join_mem = {}, {}
 for i, c in enumerate(chroms):
     with open(f"beds/{i:03d}.{c}.bed", "w") as fh:
         fh.write(f"{c}\t0\t{lengths[c]}\n")
     # the align step's peak follows the sequence in the chromosome's graph: every haplotype and the reference
     sequence = (2 * len(ids) + 1) * lengths[c]
     mem[c] = max(floor, -(-lengths[c] * per100 // 100_000_000), 32 + -(-sequence * per_gb // 1_000_000_000))
+    join_mem[c] = max(32, 16 + -(-sequence * join_per_gb // 1_000_000_000))
 with open("chrom_mem_gb.json", "w") as fh:
     json.dump(mem, fh, indent=1, sort_keys=True)
-print(f"{sys.argv[7]}: {len(ids)} members, {sum(trios)} trio-binned, {len(chroms)} chromosomes; memory {mem}; "
+with open("chrom_join_mem_gb.json", "w") as fh:
+    json.dump(join_mem, fh, indent=1, sort_keys=True)
+print(f"{sys.argv[7]}: {len(ids)} members, {sum(trios)} trio-binned, {len(chroms)} chromosomes; memory align {mem}, join {join_mem}; "
       f"SV graph from {'every member' if construct in (-1, len(ids)) else f'the first {construct} members'}", file=sys.stderr)
 PY
   >>>
@@ -145,6 +155,7 @@ PY
     Array[String] unphase_samples = read_lines("unphase_samples.txt")
     Array[File] chrom_beds = glob("beds/*.bed")
     Map[String, Int] chrom_mem_gb = read_json("chrom_mem_gb.json")
+    Map[String, Int] chrom_join_mem_gb = read_json("chrom_join_mem_gb.json")
     Array[String] construct_genomes = read_lines("construct_genomes.txt")
   }
 

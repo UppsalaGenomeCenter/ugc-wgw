@@ -72,7 +72,7 @@ class SourcesTest(unittest.TestCase):
         self.cfg.deepvariant, self.cfg.gpu_type = "parabricks", "a100"
         self.gen("singleton", "sample", "S1")
         self.gen("upstream", "sample", "S1", "joint")
-        self.cfg.deepvariant, self.cfg.gpu_type, self.cfg.aligner = "pbdv", "", "pbweave"   # pblab's tools
+        self.cfg.deepvariant, self.cfg.gpu_type, self.cfg.aligner = "pbdv", "", "pbalign"   # pblab's tools
         self.gen("singleton", "sample", "S1")
         self.gen("upstream", "sample", "S1", "joint")
         self.cfg.deepvariant, self.cfg.gpu_type, self.cfg.aligner = "cpu", "", "pbmm2"
@@ -109,6 +109,9 @@ class SourcesTest(unittest.TestCase):
         # assembly, trio and sample mode; assembly_call with (S1 has a singleton) and without read-based calls
         self.gen("assembly", "sample", "K1", "assembly")
         self.gen("assembly", "sample", "S1", "assembly")
+        self.cfg.assembler = "pbhifiasm"                                                        # pblab's assembler (HiFi-only samples)
+        self.gen("assembly", "sample", "S1", "assembly")
+        self.cfg.assembler = "hifiasm"
         self.seed("assembly", "sample", "K1", "assembly", father_id="S1", mother_id="S3", father_hifi_reads=["/f"], mother_hifi_reads=["/m"])
         self.seed("assembly", "sample", "S1", "assembly")
         self.gen("assembly_call", "sample", "K1", "assembly")

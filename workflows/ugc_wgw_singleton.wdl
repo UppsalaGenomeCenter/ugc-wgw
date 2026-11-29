@@ -47,7 +47,7 @@ workflow ugc_wgw_singleton {
       description: "Use GPU when possible"
     }
     aligner: {
-      description: "The aligner of the HiFi reads: pbmm2 (default) or pbweave (pblab, preview). Set by the driver from the project's aligner key; the fail-reads path keeps pbmm2"
+      description: "The aligner of the HiFi reads: pbmm2 (default) or pbalign (pblab, preview; pbweave is read as pbalign). Set by the driver from the project's aligner key; the fail-reads path keeps pbmm2"
     }
     use_pbdv: {
       description: "Call small variants with pbdv (pblab, preview) instead of DeepVariant or Parabricks: on one GPU with use_gpu, else on CPUs. Set by the driver from the project's deepvariant key (pbdv, pbdv-cpu)"

@@ -54,10 +54,10 @@ flowchart TD
     subgraph s4["if defined(aligned_bam_in)"]
       n3["bam_in_checks"]:::o
     end
-    subgraph s5["if !defined(aligned_bam_in) #38;#38; use_pbweave"]
-      n4["ugc_wgw_pbweave_align"]:::o
+    subgraph s5["if !defined(aligned_bam_in) #38;#38; use_pbalign"]
+      n4["ugc_wgw_pbalign_align"]:::o
     end
-    subgraph s6["if !defined(aligned_bam_in) #38;#38; !use_pbweave"]
+    subgraph s6["if !defined(aligned_bam_in) #38;#38; !use_pbalign"]
       subgraph s7["scatter hifi_read_bam in hifi_reads"]
         n5[["pbmm2"]]
       end
@@ -224,10 +224,10 @@ flowchart TD
     subgraph s4["if defined(aligned_bam_in)"]
       n3["bam_in_checks"]:::o
     end
-    subgraph s5["if !defined(aligned_bam_in) #38;#38; use_pbweave"]
-      n4["ugc_wgw_pbweave_align"]:::o
+    subgraph s5["if !defined(aligned_bam_in) #38;#38; use_pbalign"]
+      n4["ugc_wgw_pbalign_align"]:::o
     end
-    subgraph s6["if !defined(aligned_bam_in) #38;#38; !use_pbweave"]
+    subgraph s6["if !defined(aligned_bam_in) #38;#38; !use_pbalign"]
       subgraph s7["scatter hifi_read_bam in hifi_reads"]
         n5[["pbmm2"]]
       end
@@ -794,7 +794,7 @@ flowchart TD
 
 ## ugc_wgw_assembly
 
-Source `workflows/ugc_wgw_assembly.wdl`, depth 1, Mermaid source 1707 characters.
+Source `workflows/ugc_wgw_assembly.wdl`, depth 1, Mermaid source 2057 characters.
 
 Inlined workflows: none.
 
@@ -816,57 +816,67 @@ flowchart TD
     n5["yak_count_father"]:::o
     n6["yak_count_mother"]:::o
   end
-  subgraph s5["if assembler != #quot;hifiasm#quot;"]
+  subgraph s5["if assembler != #quot;hifiasm#quot; #38;#38; assembler !=…"]
     n7["ugc_wgw_fail"]:::o
   end
-  subgraph s6["if assembler == #quot;hifiasm#quot;"]
-    n8["ugc_wgw_hifiasm_assemble"]:::o
+  subgraph s6["if assembler == #quot;pbhifiasm#quot; #38;#38; is_trio"]
+    n8["fail_pbhifiasm_trio"]:::o
   end
-  subgraph s7["scatter gfa in hap_gfas"]
-    n9["ugc_wgw_gfatools_gfa2fa"]:::o
+  subgraph s7["if assembler == #quot;pbhifiasm#quot; #38;#38; !is_trio"]
+    n9["ugc_wgw_pbhifiasm_assemble"]:::o
   end
-  subgraph s8["scatter gfa in primary_gfas"]
-    n10["primary_gfa2fa"]:::o
+  subgraph s8["if assembler == #quot;hifiasm#quot;"]
+    n10["ugc_wgw_hifiasm_assemble"]:::o
   end
-  n11["ugc_wgw_flagger_align"]:::o
-  n12["ugc_wgw_flagger_correct_bam"]:::o
-  n13["ugc_wgw_flagger_hmm"]:::o
-  n14["asm_methbat_pileup"]:::u
-  n15["ugc_wgw_assembly_contig_qc"]:::o
-  subgraph s9["if is_trio"]
-    subgraph s10["scatter i in range(length(labels))"]
-      n16["ugc_wgw_yak_trioeval"]:::o
+  n11(["hap_gfas, primary_gfas"])
+  subgraph s9["scatter gfa in hap_gfas"]
+    n12["ugc_wgw_gfatools_gfa2fa"]:::o
+  end
+  subgraph s10["scatter gfa in primary_gfas"]
+    n13["primary_gfa2fa"]:::o
+  end
+  n14["ugc_wgw_flagger_align"]:::o
+  n15["ugc_wgw_flagger_correct_bam"]:::o
+  n16["ugc_wgw_flagger_hmm"]:::o
+  n17["asm_methbat_pileup"]:::u
+  n18["ugc_wgw_assembly_contig_qc"]:::o
+  subgraph s11["if is_trio"]
+    subgraph s12["scatter i in range(length(labels))"]
+      n19["ugc_wgw_yak_trioeval"]:::o
     end
   end
-  n17["ugc_wgw_manifest_write"]:::o
-  n1 --> n8
+  n20["ugc_wgw_manifest_write"]:::o
+  n1 --> n9
+  n1 --> n10
   n2 --> n4
   n2 --> n5
   n3 --> n4
   n3 --> n6
   n4 --> n5
   n4 --> n6
-  n4 --> n8
-  n4 --> n16
-  n5 --> n8
-  n5 --> n16
-  n6 --> n8
-  n6 --> n16
-  n8 -.-> s7
-  n8 -.-> s8
+  n4 --> n10
+  n4 --> n19
+  n5 --> n10
+  n5 --> n19
+  n6 --> n10
+  n6 --> n19
   n9 --> n11
-  n9 --> n15
-  n9 --> n16
-  n11 --> n12
-  n11 --> n13
-  n11 --> n14
-  n12 --> n13
-  n13 --> n15
+  n10 --> n11
+  n11 -.-> s9
+  n11 -.-> s10
+  n12 --> n14
+  n12 --> n18
+  n12 --> n19
+  n14 --> n15
+  n14 --> n16
+  n14 --> n17
+  n15 --> n16
+  n16 --> n18
   classDef default fill:none,stroke:#8a8f95
   classDef o fill:#2c6aa0,stroke:#2c6aa0,color:#fff
   classDef u fill:#5d6875,stroke:#5d6875,color:#fff
   classDef b fill:#1f7a70,fill-opacity:0.10,stroke:#1f7a70,stroke-opacity:0.45
-  class s1,s2,s3,s4,s5,s6,s7,s8,s9,s10 b
+  class s1,s2,s3,s4,s5,s6,s7,s8,s9,s10,s11,s12 b
 ```
 
 ## ugc_wgw_assembly_call

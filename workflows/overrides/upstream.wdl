@@ -1,6 +1,6 @@
 version 1.0
 
-# ugc-pacbio-wgw — upstream subworkflow with a prebuilt pbmm2 reference index and the sex resolved before sawfish (override of upstream subworkflow: imports overrides/pbmm2.wdl, pbmm2_index input passed to the HiFi and fail-reads alignments; somalier extract, one-sample relate and ugc_wgw_resolve_sex after mosdepth, sawfish_discover gets the resolved sex; mitorsaw's chrM genotypes collapsed to diploid and haplogrouped after mitorsaw; since 0.19.0 pblab's pbweave and pbdv as project choices: aligner, use_pbdv)
+# ugc-pacbio-wgw — upstream subworkflow with a prebuilt pbmm2 reference index and the sex resolved before sawfish (override of upstream subworkflow: imports overrides/pbmm2.wdl, pbmm2_index input passed to the HiFi and fail-reads alignments; somalier extract, one-sample relate and ugc_wgw_resolve_sex after mosdepth, sawfish_discover gets the resolved sex; mitorsaw's chrM genotypes collapsed to diploid and haplogrouped after mitorsaw; since 0.19.0 pblab's aligner (pbweave, pbalign from 0.27.0) and pbdv as project choices: aligner, use_pbdv)
 # origin: vendor/hifi-human-wgs-wdl/workflows/upstream/upstream.wdl @ v4.1.0
 # see docs/DESIGN.md §18 (2026-10-15, 2026-11-05 ×3, 2026-11-11 pblab, 2026-11-18 v4.1.0), DERIVED_FILES.md
 
@@ -18,7 +18,7 @@ import "../../vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/workflows/parab
 import "pbmm2.wdl" as Pbmm2  # ugc-wgw override of the alignment subworkflow: prebuilt reference index
 import "../ugc_wgw/qc/somalier.wdl" as Somalier  # ugc-wgw: somalier extract and the sex resolution
 import "../ugc_wgw/mito/collapse.wdl" as Mito  # ugc-wgw: mitorsaw's chrM genotypes collapsed, haplogroups
-import "../ugc_wgw/pblab/pblab.wdl" as PbLab  # ugc-wgw: pblab's preview tools (pbweave, pbdv) as a project choice
+import "../ugc_wgw/pblab/pblab.wdl" as PbLab  # ugc-wgw: pblab's preview tools (pbalign, pbdv) as a project choice
 import "../ugc_wgw/intake/checks.wdl" as Checks  # ugc-wgw: the checks of an aligned BAM given instead of reads (the bam entry kind)
 import "../../vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/workflows/pbmm2/pbmm2.wdl" as Pbmm2Tasks  # upstream's tasks for the fail-reads path
 
@@ -286,7 +286,7 @@ workflow upstream {
       description: "Use GPU when possible"
     }
     aligner: {
-      description: "ugc-wgw: the aligner of the HiFi reads: pbmm2 (default) or pbweave (pblab, preview: one task for all of the sample's read files, no chunking). The fail-reads path keeps pbmm2; an aligned_bam_in skips both"
+      description: "ugc-wgw: the aligner of the HiFi reads: pbmm2 (default) or pbalign (pblab, preview: one task for all of the sample's read files, no chunking; pbweave, its name until pblab 20261021, is read as pbalign). The fail-reads path keeps pbmm2; an aligned_bam_in skips both"
     }
     use_pbdv: {
       description: "ugc-wgw: call small variants with pbdv (pblab, preview: DeepVariant 1.10.0's PACBIO model reimplemented) instead of DeepVariant or Parabricks: on one GPU with use_gpu, else on CPUs"
@@ -319,7 +319,7 @@ workflow upstream {
       description: "Use Parabricks DeepVariant"
     }
     run_fibertools: {
-      description: "Run fibertools to add nucleosome and MSP annotations to the aligned BAM (ugc-wgw: also to a BAM given as aligned_bam_in or aligned with pbweave; the reads need m6A calls, which the input checks do not look for)"
+      description: "Run fibertools to add nucleosome and MSP annotations to the aligned BAM (ugc-wgw: also to a BAM given as aligned_bam_in or aligned with pbalign; the reads need m6A calls, which the input checks do not look for)"
     }
     default_runtime_attributes: {
       description: "Default runtime attribute structure"
@@ -376,10 +376,11 @@ workflow upstream {
     }
   }
 
-  # ugc-wgw: pbweave (pblab, preview) aligns all read files of the sample in one task, when the project chose it
-  Boolean use_pbweave = aligner == "pbweave"
-  if (!defined(aligned_bam_in) && use_pbweave) {
-    call PbLab.ugc_wgw_pbweave_align { input:
+  # ugc-wgw: pbalign (pblab, preview; pbweave until pblab 20261021) aligns all read files of the sample in one task,
+  # when the project chose it
+  Boolean use_pbalign = aligner == "pbalign" || aligner == "pbweave"
+  if (!defined(aligned_bam_in) && use_pbalign) {
+    call PbLab.ugc_wgw_pbalign_align { input:
       sample_id = sample_id,
       bams = hifi_reads,
       ref_fasta = ref_fasta,
@@ -390,7 +391,7 @@ workflow upstream {
     }
   }
 
-  if (!defined(aligned_bam_in) && !use_pbweave) {
+  if (!defined(aligned_bam_in) && !use_pbalign) {
     scatter (hifi_read_bam in hifi_reads) {
       call Pbmm2.pbmm2 as pbmm2 { input:
         sample_id = sample_id,
@@ -418,10 +419,10 @@ workflow upstream {
     File aligned_from_reads_index = select_first([merge_hifi_reads.merged_bam_index, flatten(pbmm2.aligned_bam_indices)[0]])
   }
 
-  File aligned_bam_data = select_first([aligned_bam_in, ugc_wgw_pbweave_align.aligned_bam, aligned_from_reads])
-  File aligned_bam_index = select_first([aligned_bam_in_index, ugc_wgw_pbweave_align.aligned_bam_index, aligned_from_reads_index])
+  File aligned_bam_data = select_first([aligned_bam_in, ugc_wgw_pbalign_align.aligned_bam, aligned_from_reads])
+  File aligned_bam_index = select_first([aligned_bam_in_index, ugc_wgw_pbalign_align.aligned_bam_index, aligned_from_reads_index])
 
-  # upstream's optional step (v4.1.0), after our choice of the aligned BAM so that it covers pbmm2, pbweave and a
+  # upstream's optional step (v4.1.0), after our choice of the aligned BAM so that it covers pbmm2, pbalign and a
   # given BAM alike. Everything before HiPhase keeps reading the untagged BAM (aligned_bam_data): sawfish joint-call
   # finds a sample's BAM by the name its discover step stored.
   if (run_fibertools) {
@@ -777,7 +778,7 @@ workflow upstream {
     # qc messages
     Array[String] msg = flatten([
       flatten(select_first([pbmm2.msg, []])),
-      select_first([ugc_wgw_pbweave_align.msg, []]),
+      select_first([ugc_wgw_pbalign_align.msg, []]),
       select_first([bam_in_checks.msg, []]),
       [include_fail_reads],
       kivvi_kiv2.msg,

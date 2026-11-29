@@ -1,14 +1,14 @@
 version 1.0
 
-# ugc-pacbio-wgw — pblab's preview tools as tasks: pbweave alignment and pbdv small-variant calling (GPU and CPU), with the shims that make their outputs what pbmm2's and upstream's DeepVariant tasks deliver
+# ugc-pacbio-wgw — pblab's preview tools as tasks: pbalign alignment (pbweave until pblab 20261021), pbdv small-variant calling (GPU and CPU) and pbhifiasm assembly, with the shims that make their outputs what pbmm2's, upstream's DeepVariant and our hifiasm tasks deliver
 # origin: none
-# see docs/DESIGN.md §17 (pblab 20261021), §18 (2026-11-11); docs/ENTRYPOINTS.md §3, §4
+# see docs/DESIGN.md §17 (pblab 20261021; 20261126b, 2026-11-28), §18 (2026-11-11, 2026-11-28); docs/ENTRYPOINTS.md §3, §4, §8
 
 import "../../../vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/structs.wdl"
 
-task ugc_wgw_pbweave_align {
+task ugc_wgw_pbalign_align {
   meta {
-    description: "Align all of a sample's HiFi read files with pbweave (pblab, preview) into one coordinate-sorted BAM, as pbmm2 would with --preset HIFI --sample --sort --unmapped --strip: the read group's SM is the sample id, unmapped reads are kept, MM/ML and the other read tags are kept, kinetics are stripped. pbweave has no --strip-tags, so when an input is a haplotagged alignment the HP, PS and PC tags are removed in a second pass. The reference index is built in the task (seconds)."
+    description: "Align all of a sample's HiFi read files with pbalign (pblab, preview; pbweave until release 20261021) into one coordinate-sorted BAM, as pbmm2 would with --preset HIFI --sample --sort --unmapped --strip: the read group's SM is the sample id, unmapped reads are kept, MM/ML and the other read tags are kept. pbalign has neither --strip nor --strip-tags: it keeps the kinetics tags and, of a haplotagged alignment given as input, HP, PS and PC, so both are removed in a second pass (kinetics when strip_kinetics); it reads the primary records of an aligned input and writes every read once. The reference index is built in the task (seconds). A read that fits two sequences of the reference equally well goes to the one that comes first in the FASTA (DESIGN §17, 2026-11-28): harmless on a haploid reference, where exact ties are rare, and the reason this task is not used against a diploid assembly."
     outputs: {
       aligned_bam: {
         description: "<sample_id>.<ref_name>.hifi_reads.bam"
@@ -39,13 +39,13 @@ task ugc_wgw_pbweave_align {
       description: "Reference name (part of the output name)"
     }
     strip_kinetics: {
-      description: "Strip kinetics tags (pbweave --strip)"
+      description: "Strip kinetics tags (fi, fn, fp, ri, rn, rp, ip, pw), as pbmm2 --strip does"
     }
     threads: {
       description: "Threads for the index, the alignment and the sort"
     }
     mem_gb: {
-      description: "Memory (GB); pbweave sorts in memory up to this less a margin, then spills to TMPDIR"
+      description: "Memory (GB); pbalign sorts in memory up to this less a margin, then spills to TMPDIR"
     }
     ugc_wgw_container_registry: {
       description: "Registry holding the ugc-built images"
@@ -74,12 +74,13 @@ task ugc_wgw_pbweave_align {
   command <<<
     set -euo pipefail
 
-    pbweave --version
+    pbalign --version | head -1
     samtools --version | head -1
 
     # what each input holds, from its first reads (upstream's index_input_bam, without pysam)
     : > messages.txt
     hap_tags=false
+    kin_tags=false
     while read -r bam; do
       read -r aligned basemods kinetics haplotags <<< "$(samtools head --headers 0 --records 2000 "${bam}" | awk -F'\t' '
         { if ($3 != "*") a = 1
@@ -99,30 +100,33 @@ task ugc_wgw_pbweave_align {
         echo "Input ${name} contains consensus kinetics tags. Kinetics will be stripped from the output." >> messages.txt
       fi
       if [ "${haplotags}" = 1 ]; then hap_tags=true; fi
+      if [ "${kinetics}" = 1 ] && [ "~{strip_kinetics}" = true ]; then kin_tags=true; fi
     done < "~{write_lines(bams)}"
     cat messages.txt >&2
 
     # the fofn is recognised by its extension
     cp "~{write_lines(bams)}" reads.fofn
 
-    pbweave index --num-threads ~{threads} --log-level INFO "~{ref_fasta}" reference.wvi
+    pbalign index --num-threads ~{threads} --log-level INFO "~{ref_fasta}" reference.pai
 
-    pbweave align \
+    pbalign align \
       --num-threads ~{threads} \
       --max-memory ~{if mem_gb > 12 then mem_gb - 4 else mem_gb}G \
       --preset HIFI \
       --sample "~{sample_id}" \
       --sort \
       --unmapped \
-      ~{true="--strip" false="" strip_kinetics} \
-      --min-length 50 \
       --log-level INFO \
-      reference.wvi reads.fofn aligned.bam
-    rm reference.wvi
+      reference.pai reads.fofn aligned.bam
+    rm reference.pai
 
-    if [ "${hap_tags}" = true ]; then
-      # pbmm2 --strip-tags HP,PS,PC: a haplotagged input must not hand its old phase to HiPhase's consumers
-      samtools view --threads ~{threads} --remove-tag HP,PS,PC --bam --write-index \
+    # what pbmm2 does in the alignment itself: --strip-tags HP,PS,PC (a haplotagged input must not hand its old phase to
+    # HiPhase's consumers) and --strip (kinetics)
+    drop=""
+    if [ "${hap_tags}" = true ]; then drop="HP,PS,PC"; fi
+    if [ "${kin_tags}" = true ]; then drop="${drop:+${drop},}fi,fn,fp,ri,rn,rp,ip,pw"; fi
+    if [ -n "${drop}" ]; then
+      samtools view --threads ~{threads} --remove-tag "${drop}" --bam --write-index \
         --output "~{out_prefix}.bam##idx##~{out_prefix}.bam.bai" aligned.bam
       rm aligned.bam aligned.bam.bai
     else
@@ -139,7 +143,7 @@ task ugc_wgw_pbweave_align {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:01eb8964524fae161f10568ddfc0551843883e50ba1fd38d19ca20b817c8ba5b"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -265,7 +269,7 @@ task ugc_wgw_pbdv_call_gpu {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:01eb8964524fae161f10568ddfc0551843883e50ba1fd38d19ca20b817c8ba5b"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -388,7 +392,118 @@ task ugc_wgw_pbdv_call_cpu {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:01eb8964524fae161f10568ddfc0551843883e50ba1fd38d19ca20b817c8ba5b"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
+    cpu: threads
+    memory: "~{mem_gb} GiB"
+    disk: "~{disk_size} GB"
+    disks: "local-disk ~{disk_size} HDD"
+    preemptible: runtime_attributes.preemptible_tries
+    maxRetries: runtime_attributes.max_retries
+    zones: runtime_attributes.zones
+    cpuPlatform: runtime_attributes.cpuPlatform
+  }
+}
+
+task ugc_wgw_pbhifiasm_assemble {
+  meta {
+    description: "pbhifiasm (pblab, preview: a reimplementation of hifiasm on the CPU) assembly of HiFi reads into two haplotypes, with hifiasm's file names (<prefix>.bp.hap1.p_ctg.gfa, .hap2., the primary contigs <prefix>.bp.p_ctg.gfa, the unitig graphs, each with noseq and lowQ files): the output shape of ugc_wgw_hifiasm_assemble, so the rest of the assembly stage does not know which ran. On the dev machine's chr20 reads its contigs are sequence-identical to hifiasm 0.25.0's, in a third of the time (DESIGN §17, 2026-11-28). It has no trio binning and no telomere motif: a sample with both parents' reads keeps hifiasm."
+    outputs: {
+      assembly_hap_gfas: {
+        description: "<prefix>.bp.hap1.p_ctg.gfa and <prefix>.bp.hap2.p_ctg.gfa, in that order"
+      },
+      assembly_primary_gfas: {
+        description: "The primary contig graph <prefix>.bp.p_ctg.gfa, as an array of one"
+      },
+      assembly_noseq_gfas: {
+        description: "The graphs without sequence (haplotypes, primary, unitigs)"
+      },
+      assembly_lowQ_beds: {
+        description: "The low-quality regions of the same graphs"
+      },
+      version: {
+        description: "pbhifiasm --version, one line (the assembler_version of the stage's output contract)"
+      }
+    }
+  }
+
+  parameter_meta {
+    sample_id: {
+      description: "Sample ID; the output prefix is <sample_id>.asm"
+    }
+    reads_fastas: {
+      description: "The sample's HiFi reads as FASTA (what hifiasm is given)"
+    }
+    purge_level: {
+      description: "Purge level of the duplicate haplotigs (pbhifiasm -l, as hifiasm -l); unset: the tool's default, 3"
+    }
+    threads: {
+      description: "Threads (pbhifiasm -j); about half were busy on the dev machine"
+    }
+    mem_gb: {
+      description: "Memory (GB); PacBio's figures are 78 GiB for 60 Gb of reads and 115 GiB for 90 Gb"
+    }
+    ugc_wgw_container_registry: {
+      description: "Registry holding the ugc-built images"
+    }
+    runtime_attributes: {
+      description: "Runtime attribute structure"
+    }
+  }
+
+  input {
+    String sample_id
+    Array[File] reads_fastas
+    Int? purge_level
+    Int threads = 48
+    Int mem_gb = 192
+    String ugc_wgw_container_registry
+    RuntimeAttributes runtime_attributes
+  }
+
+  String prefix = "~{sample_id}.asm"
+  Int disk_size = ceil(size(reads_fastas, "GB") * 4 + 20)
+
+  command <<<
+    set -euo pipefail
+
+    # the version without the tool's name, as hifiasm prints it: 26.3.99 (commit ...)
+    pbhifiasm --version | head -1 | sed 's/^pbhifiasm //' | tee "~{prefix}.pbhifiasm.version.txt" >&2
+
+    # several read files go in as a file of file names, recognised by its extension
+    cp "~{write_lines(reads_fastas)}" reads.fofn
+
+    pbhifiasm \
+      --num-threads ~{threads} \
+      --prefix "~{prefix}" \
+      ~{"--purge-level " + purge_level} \
+      --log-level INFO \
+      reads.fofn
+
+    for hap in hap1 hap2; do
+      [ -s "~{prefix}.bp.${hap}.p_ctg.gfa" ] || { echo "no ${hap} p_ctg.gfa for ~{prefix}" >&2; exit 1; }
+    done
+    # the contigs also come as FASTA; the stage makes its own from the graphs, as for hifiasm
+    rm -f "~{prefix}".*.fa
+  >>>
+
+  output {
+    Array[File] assembly_hap_gfas = glob("~{prefix}.bp.hap[12].p_ctg.gfa")
+    Array[File] assembly_primary_gfas = glob("~{prefix}.bp.p_ctg.gfa")
+    Array[File] assembly_noseq_gfas = flatten([
+      glob("~{prefix}.bp.hap[12].p_ctg.noseq.gfa"),
+      glob("~{prefix}.bp.p_ctg.noseq.gfa"),
+      glob("~{prefix}.bp.[pr]_utg.noseq.gfa")
+    ])
+    Array[File] assembly_lowQ_beds = flatten([
+      glob("~{prefix}.bp.hap[12].p_ctg.lowQ.bed"),
+      glob("~{prefix}.bp.p_ctg.lowQ.bed"),
+      glob("~{prefix}.bp.[pr]_utg.lowQ.bed")
+    ])
+    File version = "~{prefix}.pbhifiasm.version.txt"
+  }
+
+  runtime {
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"

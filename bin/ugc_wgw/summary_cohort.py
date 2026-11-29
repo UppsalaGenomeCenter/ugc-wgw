@@ -1209,6 +1209,15 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
         shown = "; ".join(f"{k}: {n}" for k, n in sorted(tool_groups.items(), key=lambda kv: (-kv[1], kv[0])))
         warnings.append(f"mixed_tools: the members were made with different aligners or small-variant callers ({shown}); joint "
                         "calls, frequencies and outlier statistics can show that difference as a batch effect")
+    # likewise the assemblers behind the members' assemblies (a graph cohort): hifiasm, or pblab's pbhifiasm
+    asm_groups: dict[str, int] = {}
+    for a in assembly.values():
+        if isinstance(a, dict) and a.get("assembler"):
+            asm_groups[str(a["assembler"])] = asm_groups.get(str(a["assembler"]), 0) + 1
+    if len(asm_groups) > 1:
+        shown = "; ".join(f"{k}: {n}" for k, n in sorted(asm_groups.items(), key=lambda kv: (-kv[1], kv[0])))
+        warnings.append(f"mixed_assemblers: the members were assembled with different assemblers ({shown}); a graph of them "
+                        "can show that difference as a batch effect")
 
     return {"schema": DIGEST_SCHEMA, "generated_at": utc_now(), "mode": mode,
             "cohort": {"id": cohort.cohort_id, "frozen_at": cohort.frozen_at, "sha256": cohort.sample_list_sha256, "n": len(cohort.members)},
@@ -1218,7 +1227,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
             "targeted": targeted,
             "assembly": assembly,
             "versions": versions,
-            "tools": {"groups": tool_groups, "mixed": len(tool_groups) > 1},
+            "tools": {"groups": tool_groups, "mixed": len(tool_groups) > 1, "assemblers": asm_groups},
             "thresholds": dict(thr), "provenance": prov, "warnings": warnings}
 
 

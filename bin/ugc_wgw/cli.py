@@ -51,8 +51,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="small-variant caller of singleton/upstream: cpu (default), gpu (DeepVariant call_variants on "
                         "one GPU), parabricks (pbrun deepvariant), or pblab's pbdv (preview) on one GPU (pbdv) or on CPUs "
                         "(pbdv-cpu); the GPU flavours need --nv and a GPU partition in the install")
-    s.add_argument("--aligner", choices=config.ALIGNERS, default=None,
-                   help="aligner of the HiFi reads in singleton/upstream: pbmm2 (default) or pblab's pbweave (preview)")
+    s.add_argument("--aligner", choices=config.ALIGNERS + tuple(config.ALIGNER_ALIASES), default=None,
+                   help="aligner of the HiFi reads in singleton/upstream: pbmm2 (default) or pblab's pbalign (preview; "
+                        "pbweave, its earlier name, means the same)")
+    s.add_argument("--assembler", choices=config.ASSEMBLERS, default=None,
+                   help="assembler of the assembly stage: hifiasm (default) or pblab's pbhifiasm (preview; HiFi-only "
+                        "samples, it has no trio binning)")
     s.add_argument("--gpu-type", default=None, metavar="TYPE",
                    help="SLURM gres type of the GPU tasks (sbatch --gres gpu:TYPE:N); empty = any GPU (gpu:N)")
     s.add_argument("--parabricks-gpus", type=int, default=None, metavar="N", help="GPUs per Parabricks task (default 4)")
@@ -364,6 +368,7 @@ def cmd_init(a: argparse.Namespace) -> int:
         learn_resources=bool(profile.get("learn_resources", True)),
         deepvariant=str(pick(a.deepvariant, "deepvariant", "cpu")), gpu_type=str(pick(a.gpu_type, "gpu_type", "")),
         aligner=str(pick(a.aligner, "aligner", "pbmm2")),
+        assembler=str(pick(a.assembler, "assembler", "hifiasm")),
         parabricks_gpus=int(pick(a.parabricks_gpus, "parabricks_gpus", 4)),  # type: ignore[arg-type]
         stage_inputs=profile.get("stage_inputs"), prices=profile.get("prices"),  # type: ignore[arg-type]
         summary_thresholds=profile.get("summary_thresholds"), input_thresholds=profile.get("input_thresholds"),  # type: ignore[arg-type]

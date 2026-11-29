@@ -183,13 +183,16 @@ workflow ugc_wgw_cohort_pangenome {
       description: "Cores per minigraph mapping in a chromosome's graph (default 4: chrom_cpu / 4 haplotypes map at once)"
     }
     chrom_mem_gb_floor: {
-      description: "Memory (GB) of a chromosome's align and join tasks at least"
+      description: "Memory (GB) of a chromosome's align task at least"
     }
     chrom_mem_gb_per_100mb: {
       description: "Memory (GB) per 100 Mb of chromosome; the largest of the three rules applies"
     }
     chrom_mem_gb_per_gb: {
-      description: "Memory (GB) per Gb of haplotype sequence in the chromosome's graph (haplotypes and the reference times the chromosome's length), on top of 32 GB: the rule that knows the cohort's size (chr20: 64 GB to 40 members, 84 at 100, 136 at 200)"
+      description: "Memory (GB) of the align task per Gb of haplotype sequence in the chromosome's graph (haplotypes and the reference times the chromosome's length), on top of 32 GB: the rule that knows the cohort's size (chr20: 64 GB at 20 members, 136 at 100, 239 at 200; measured peaks 33, 55 and 145 GiB)"
+    }
+    chrom_join_mem_gb_per_gb: {
+      description: "Memory (GB) of the join task per Gb of haplotype sequence in the chromosome's graph, on top of 16 GB and at least 32 (chr20: 32 GB at 20 members, 42 at 100, 68 at 200; measured peaks 4, 17 and 36 GiB)"
     }
     freq_threads: {
       description: "Threads of each frequency shard"
@@ -251,7 +254,8 @@ workflow ugc_wgw_cohort_pangenome {
     Int chrom_map_cores = 4
     Int chrom_mem_gb_floor = 64
     Int chrom_mem_gb_per_100mb = 32
-    Int chrom_mem_gb_per_gb = 4
+    Int chrom_mem_gb_per_gb = 8
+    Int chrom_join_mem_gb_per_gb = 2
     Int freq_threads = 2
     Int freq_mem_gb = 4
     File ref_map_file
@@ -295,6 +299,7 @@ workflow ugc_wgw_cohort_pangenome {
     chrom_mem_gb_floor = chrom_mem_gb_floor,
     chrom_mem_gb_per_100mb = chrom_mem_gb_per_100mb,
     chrom_mem_gb_per_gb = chrom_mem_gb_per_gb,
+    chrom_join_mem_gb_per_gb = chrom_join_mem_gb_per_gb,
     construct_members = construct_members,
     runtime_attributes = default_runtime_attributes
   }
@@ -340,6 +345,7 @@ workflow ugc_wgw_cohort_pangenome {
 
   scatter (chrom in to_build) {
     Int chrom_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_mem_gb[chrom]
+    Int chrom_join_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_join_mem_gb[chrom]
     # steps 4 to 7, one task each: its own request, and the call cache as the checkpoint between them
     call Chrom.ugc_wgw_cactus_chrom_construct { input:
       cohort_id = cohort_id,
@@ -385,7 +391,7 @@ workflow ugc_wgw_cohort_pangenome {
       sv_gfa = ugc_wgw_cactus_chrom_construct.sv_gfa,
       step_logs = [ugc_wgw_cactus_chrom_construct.log, ugc_wgw_cactus_chrom_map.log, ugc_wgw_cactus_chrom_align.log],
       cpu = chrom_cpu,
-      mem_gb = chrom_mem,
+      mem_gb = chrom_join_mem,
       runtime_attributes = default_runtime_attributes
     }
     call Growth.ugc_wgw_pangenome_growth { input:

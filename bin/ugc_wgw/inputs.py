@@ -768,9 +768,17 @@ def build_assembly(ctx: BuildContext) -> dict[str, object]:
     doc["sample_id"] = rec.sample_id
     doc["hifi_reads"] = list(rec.hifi_reads)
     doc["ugc_wgw_container_registry"] = ctx.cfg.ugc_wgw_container_registry
+    # written only when it is not the default, as the aligner: a default project's inputs do not change
+    assembler = str(ctx.ov("assembly", "assembler", ctx.cfg.assembler))
+    if assembler != "hifiasm":
+        doc["assembler"] = assembler
     if ctx.cfg.assembly_use_parents:
         parents = _trio_parents(ctx, rec)
         if parents is not None:
+            if assembler == "pbhifiasm":
+                raise UgcError(f"assembly of {rec.sample_id}: pbhifiasm has no trio binning, and both parents' reads are registered; "
+                               "assemble this sample with hifiasm (a project with assembler hifiasm, or assembly_use_parents false "
+                               "to assemble it without its parents)")
             father, mother = parents
             doc["father_id"] = father.sample_id
             doc["mother_id"] = mother.sample_id

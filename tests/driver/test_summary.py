@@ -1648,29 +1648,29 @@ class ToolsOnThePagesTest(unittest.TestCase):
         self.assertIn("<b>Aligner and small-variant caller</b>: pbmm2; DeepVariant on cpu.</p>", page)
         self.assertNotIn("Preview", page)
         d = json.loads((self.out_dir / "C1.summary.json").read_text())
-        self.assertEqual(d["tools"], {"groups": {"pbmm2 + deepvariant": 2}, "mixed": False})
+        self.assertEqual(d["tools"], {"groups": {"pbmm2 + deepvariant": 2}, "mixed": False, "assemblers": {}})
         self.assertFalse(any("mixed_tools" in w for w in d["warnings"]))
         self.assertNotIn("tools", json.loads((self.out_dir / "S1.summary.json").read_text()))   # joined at render time
         cohort_html = (self.out_dir / "C1.summary.html").read_text()
         self.assertNotIn("aligner and caller sets", cohort_html)
         # the third member with pblab's tools: its page says so and the cohort is mixed
         cfg = config.load(self.cfg.project_dir)
-        cfg.aligner, cfg.deepvariant = "pbweave", "pbdv-cpu"
+        cfg.aligner, cfg.deepvariant = "pbalign", "pbdv-cpu"
         config.save(cfg)
         self.submit("S3")
         code, _, err = run_cli(["--project", self.proj, "summary", "--cohort", "C1"])
         self.assertEqual(code, 0, err)
         page = (self.out_dir / "S3.summary.html").read_text()
-        self.assertIn("<b>Aligner and small-variant caller</b>: pbweave; pbdv on cpu. pbweave and pbdv are from PacBio&#x27;s pblab, which PacBio marks Preview", page)
+        self.assertIn("<b>Aligner and small-variant caller</b>: pbalign; pbdv on cpu. pbalign and pbdv are from PacBio&#x27;s pblab, which PacBio marks Preview", page)
         d = json.loads((self.out_dir / "C1.summary.json").read_text())
-        self.assertEqual(d["tools"], {"groups": {"pbmm2 + deepvariant": 2, "pbweave + pbdv": 1}, "mixed": True})
+        self.assertEqual(d["tools"], {"groups": {"pbmm2 + deepvariant": 2, "pbalign + pbdv": 1}, "mixed": True, "assemblers": {}})
         self.assertEqual([w for w in d["warnings"] if w.startswith("mixed_tools")][0].split("(")[1].split(")")[0],
-                         "pbmm2 + deepvariant: 2; pbweave + pbdv: 1")
+                         "pbmm2 + deepvariant: 2; pbalign + pbdv: 1")
         cohort_html = (self.out_dir / "C1.summary.html").read_text()
         self.assertIn("aligner and caller sets", cohort_html)
         self.assertIn("mixed_tools: the members were made with different aligners", cohort_html)
         self.assertIn('data-k="s3 ', cohort_html)
-        self.assertRegex(cohort_html, r'data-k="s3 [^"]*pbweave \+ pbdv"')       # findable in the side list
+        self.assertRegex(cohort_html, r'data-k="s3 [^"]*pbalign \+ pbdv"')       # findable in the side list
         self.assertNotRegex(cohort_html, r'data-k="s1 [^"]*pbmm2')                # the default set adds nothing
 
     def test_runs_before_the_block_and_external_kinds(self):

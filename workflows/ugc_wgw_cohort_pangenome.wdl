@@ -64,6 +64,21 @@ workflow ugc_wgw_cohort_pangenome {
       construct_members_built: {
         description: "How many of the cohort's first members built minigraph's SV graph: construct_members, or the cohort's size"
       },
+      chrom_full_gbzs: {
+        description: "With full_graph: per chromosome <cohort_id>.pangenome.<ref>.<chromosome>.full.gbz, the graph before the clip (every haplotype's whole sequence); empty otherwise"
+      },
+      chrom_full_gfas: {
+        description: "With full_graph: the same as <...>.full.gfa.gz; empty otherwise"
+      },
+      chrom_full_graph_stats: {
+        description: "With full_graph: <...>.full.graph-stats.tsv, nodes, edges and length of the full graph; empty otherwise"
+      },
+      chrom_full_genome_bp: {
+        description: "With full_graph: <...>.full.genome-bp.tsv, paths and bp per genome in the full graph; empty otherwise"
+      },
+      chrom_full_logs: {
+        description: "With full_graph: the Cactus log of each chromosome's full join; empty otherwise"
+      },
       chrom_construct_genomes: {
         description: "Per chromosome <cohort_id>.pangenome.<ref>.<chromosome>.construct_genomes.txt: the genomes (haplotypes) whose sequence built minigraph's SV graph, one per line; every genome of the chromosome unless construct_members is set"
       },
@@ -170,6 +185,9 @@ workflow ugc_wgw_cohort_pangenome {
     construct_members: {
       description: "The first so many members, in the cohort's order, build minigraph's SV graph of every chromosome; all members are mapped to it, aligned and joined. Unset: every member builds it. The construct adds one haplotype after another (about three minutes each on chr20) and is the part of a chromosome's graph that cannot be divided; a member left out keeps its variants through the alignment (99 % of its alleles of 50 bp or more on the dev machine's four genomes), while satellite-rich stretches resolve differently for every member"
     }
+    full_graph: {
+      description: "Also write every chromosome's full graph (GBZ and GFA): the graph before Cactus's clip, which removes haplotype sequence that stays unaligned to the SV graph over 10 kb or more. Every other output (the VCFs, the frequencies, the growth curves, chrom_gbzs and chrom_gfas) is of the clip graph whatever this says. One more task per chromosome, on the align task's cached graph"
+    }
     construct_cpu: {
       description: "Cores of each chromosome's construct task (minigraph's construction keeps one or two busy)"
     }
@@ -248,6 +266,7 @@ workflow ugc_wgw_cohort_pangenome {
     Int split_mem_gb = 64
     Int? split_disk_gb
     Int? construct_members
+    Boolean full_graph = false
     Int construct_cpu = 4
     Int construct_mem_gb = 32
     Int chrom_cpu = 16
@@ -394,6 +413,17 @@ workflow ugc_wgw_cohort_pangenome {
       mem_gb = chrom_join_mem,
       runtime_attributes = default_runtime_attributes
     }
+    if (full_graph) {
+      call Chrom.ugc_wgw_cactus_chrom_join_full { input:
+        cohort_id = cohort_id,
+        ref_name = ref_name,
+        chromosome = chrom,
+        vg = ugc_wgw_cactus_chrom_align.vg,
+        cpu = chrom_cpu,
+        mem_gb = chrom_join_mem,
+        runtime_attributes = default_runtime_attributes
+      }
+    }
     call Growth.ugc_wgw_pangenome_growth { input:
       cohort_id = cohort_id,
       ref_name = ref_name,
@@ -534,6 +564,11 @@ workflow ugc_wgw_cohort_pangenome {
     Array[File] chrom_logs = ugc_wgw_cactus_chrom_join.logs
     Array[File] chrom_construct_genomes = ugc_wgw_cactus_chrom_construct.construct_list
     Int construct_members_built = construct_n
+    Array[File] chrom_full_gbzs = select_all(ugc_wgw_cactus_chrom_join_full.full_gbz)
+    Array[File] chrom_full_gfas = select_all(ugc_wgw_cactus_chrom_join_full.full_gfa)
+    Array[File] chrom_full_graph_stats = select_all(ugc_wgw_cactus_chrom_join_full.full_graph_stats)
+    Array[File] chrom_full_genome_bp = select_all(ugc_wgw_cactus_chrom_join_full.full_genome_bp)
+    Array[File] chrom_full_logs = select_all(ugc_wgw_cactus_chrom_join_full.log)
     Array[File] member_stats_shards = member_stats_shard.stats
     File member_stats = ugc_wgw_pangenome_member_stats_gather.members
     File name_map = ugc_wgw_pangenome_names.name_map

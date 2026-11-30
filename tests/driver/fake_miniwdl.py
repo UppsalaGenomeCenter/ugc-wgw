@@ -290,6 +290,12 @@ def make_outputs(stage: str, inputs: dict[str, object], run_dir: pathlib.Path,
         files["chrom_degree_stats"] = [f"{pre}.{c}.degree.tsv" for c in chroms]
         files["chrom_growth"] = [f"{pre}.{c}.growth.tsv" for c in chroms]
         files["chrom_construct_genomes"] = [f"{pre}.{c}.construct_genomes.txt" for c in chroms]
+        full = chroms if v.get("full_graph") else []   # the optional full graph: one task more per chromosome, empty arrays otherwise
+        files["chrom_full_gbzs"] = [f"{pre}.{c}.full.gbz" for c in full]
+        files["chrom_full_gfas"] = [f"{pre}.{c}.full.gfa.gz" for c in full]
+        files["chrom_full_graph_stats"] = [f"{pre}.{c}.full.graph-stats.tsv" for c in full]
+        files["chrom_full_genome_bp"] = [f"{pre}.{c}.full.genome-bp.tsv" for c in full]
+        files["chrom_full_logs"] = [f"{pre}.{c}.full.join.log" for c in full]
         files["member_stats_shards"] = [f"{pre}.wave.{c}.stats.txt" for c in chroms]
         files["member_stats"] = f"{pre}.members.tsv"
         files["name_map"] = f"{sid}.pangenome.name_map.tsv"

@@ -1458,6 +1458,34 @@ class SummaryEndToEnd(unittest.TestCase):
         text = self.check_html(self.tmp / "asm" / "C1.summary.html")
         self.assertIn("SV graph from the first 1 of 2 members", text)
         self.assertIn("construct_members", text)
+        # the page says which graph it describes; the full graph is absent unless the run asked for it
+        self.assertIn("This is Cactus's clip graph", text)
+        self.assertNotIn("full_graph", cp)
+        self.assertNotIn("The full graph", text)
+
+    def test_cohort_page_full_graph(self):
+        """A run with full_graph shows the full graph's size and the haplotypes' sequence in it beside the clip graph's."""
+        db = DB(self.cfg.db_path)
+        try:
+            for sid in ("S1", "S2"):
+                seed_success(self.cfg, db, "assembly", "sample", sid, {"sample_id": sid, "hifi_reads": ["/dev/null"]}, mode="assembly")
+                seed_success(self.cfg, db, "assembly_call", "sample", sid, {"sample_id": sid, "hap_fastas": ["/a", "/b"], "haplotype_labels": ["hap1", "hap2"],
+                                                                            "trio": False, "flagger_bed": "/f.bed"}, mode="assembly")
+            seed_success(self.cfg, db, "cohort_pangenome", "cohort", "C1", {"cohort_id": "C1", "sample_ids": ["S1", "S2"], "hap1_fastas": ["/a", "/a"],
+                                                                            "hap2_fastas": ["/b", "/b"], "trios": [False, False], "sample_sexes": ["", "XY"],
+                                                                            "chromosomes": ["chr20"], "full_graph": True}, mode="assembly")
+        finally:
+            db.close()
+        code, out, err = run_cli(["--project", self.proj, "summary", "--mode", "assembly", "--cohort", "C1", "--out-dir", str(self.tmp / "asm")])
+        self.assertEqual(code, 0, err)
+        cp = json.loads((self.tmp / "asm" / "C1.summary.json").read_text())["callsets"]["cohort_pangenome"]
+        full = cp["full_graph"]
+        self.assertEqual((full["nodes"], full["length"]), (530_000, 80_000_000))
+        self.assertEqual(full["chromosomes"]["chr20"]["genome_haplotypes"], 4)
+        self.assertGreater(full["chromosomes"]["chr20"]["genome_bp_avg"], cp["graph"]["chromosomes"]["chr20"]["genome_bp_avg"])
+        text = self.check_html(self.tmp / "asm" / "C1.summary.html")
+        self.assertIn("The full graph", text)
+        self.assertIn("chrom_full_gbzs", text)
 
     def test_cohort_page_joint(self):
         db = DB(self.cfg.db_path)

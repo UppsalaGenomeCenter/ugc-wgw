@@ -544,3 +544,114 @@ task ugc_wgw_cactus_chrom_join {
     cpuPlatform: runtime_attributes.cpuPlatform
   }
 }
+
+task ugc_wgw_cactus_chrom_join_full {
+  meta {
+    description: "Optional, for one chromosome: cactus-graphmap-join --gfa full --gbz full --clip 0 --filter 0 on the align step's graph: the graph before Cactus's clip, with every haplotype's whole sequence in it, the stretches that stay unaligned to the SV graph over 10 kb or more included (the join task's graph, the one every other output is read from, is the clip graph and lacks them). A task of its own, so that asking for the full graph of a cohort that is built already runs this task alone and the join's cached result stays valid. Measured on four chr20 genomes: 2 min 33 s, 3.4 GB, 85.0 Mb of graph against the clip graph's 65.5 Mb."
+    outputs: {
+      full_gbz: {
+        description: "<cohort_id>.pangenome.<ref_name>.<chromosome>.full.gbz: the chromosome's full (unclipped) graph"
+      },
+      full_gfa: {
+        description: "<cohort_id>.pangenome.<ref_name>.<chromosome>.full.gfa.gz: the same as GFA"
+      },
+      full_graph_stats: {
+        description: "<cohort_id>.pangenome.<ref_name>.<chromosome>.full.graph-stats.tsv: nodes, edges, length of the full graph (the columns of the join's graph-stats.tsv)"
+      },
+      full_genome_bp: {
+        description: "<cohort_id>.pangenome.<ref_name>.<chromosome>.full.genome-bp.tsv: paths and bp per genome (sample#haplotype) in the full graph (the columns of the join's genome-bp.tsv)"
+      },
+      log: {
+        description: "The Cactus log of this join"
+      }
+    }
+  }
+
+  parameter_meta {
+    cohort_id: {
+      description: "Cohort ID; output prefix"
+    }
+    ref_name: {
+      description: "Reference name; part of the output names"
+    }
+    chromosome: {
+      description: "The chromosome; the join's output name"
+    }
+    vg: {
+      description: "The align step's graph"
+    }
+    reference: {
+      description: "The reference genome's name in the graph"
+    }
+    cpu: {
+      description: "Cores (--maxCores, --indexCores)"
+    }
+    mem_gb: {
+      description: "Memory (GB, --maxMemory); the join task's request serves"
+    }
+    runtime_attributes: {
+      description: "Runtime attribute structure"
+    }
+  }
+
+  input {
+    String cohort_id
+    String ref_name
+    String chromosome
+    File vg
+    String reference = "GRCh38"
+    Int cpu = 16
+    Int mem_gb = 64
+    RuntimeAttributes runtime_attributes
+  }
+
+  String out_prefix = "~{cohort_id}.pangenome.~{ref_name}.~{chromosome}"
+  Int disk_size = ceil(size(vg, "GB") * 10 + 100)
+
+  command <<<
+    set -euo pipefail
+    if [ -n "${TMPDIR:-}" ] && [ -d "$TMPDIR" ] && [ -w "$TMPDIR" ]; then toil="$TMPDIR/cactus"; else toil="$PWD/toil"; fi
+    mkdir -p "$toil/work" "$toil/tmp" "$toil/coord" align
+    export HOME="$PWD" TMPDIR="$toil/tmp" TOIL_COORDINATION_DIR="$toil/coord"
+    echo "toil directories under $toil" >&2
+    cactus-pangenome --version 2>&1 | tail -1 >&2
+    # under the name the join takes the chromosome's name from
+    ln -s "~{vg}" "align/~{chromosome}.raw.vg"
+
+    # --clip 0 --filter 0: the clip phase is not run at all; the full phase is the same one the join task's graph starts from
+    cactus-graphmap-join "$toil/js8" --vg align/*.vg --outDir join --outName "~{chromosome}" --gfa full --gbz full --clip 0 --filter 0 \
+      --indexCores ~{cpu} --reference ~{reference} --maxCores ~{cpu} --maxMemory ~{mem_gb}G --workDir "$toil/work" --logFile "~{out_prefix}.full.join.log"
+
+    mv "join/~{chromosome}.full.gbz" "~{out_prefix}.full.gbz"
+    mv "join/~{chromosome}.full.gfa.gz" "~{out_prefix}.full.gfa.gz"
+    # the join writes its graph and path statistics for the clip graph only: the same two tables here, from the GBZ
+    vg stats -lz "~{out_prefix}.full.gbz" | awk -F'\t' -v c="~{chromosome}" '{ v[$1] = $2 }
+      END { print "#ref_chrom\tnodes\tedges\tlength"; print c "\t" v["nodes"] "\t" v["edges"] "\t" v["length"] }' > "~{out_prefix}.full.graph-stats.tsv"
+    vg paths -E -x "~{out_prefix}.full.gbz" | awk -F'\t' 'NF >= 2 { n = split($1, a, "#"); g = (n >= 2) ? a[1] "#" a[2] : $1; paths[g]++; bp[g] += $2 }
+      END { print "genome\tpaths\tbp"; for (g in paths) print g "\t" paths[g] "\t" bp[g] }' | { read -r h; echo "$h"; sort; } > "~{out_prefix}.full.genome-bp.tsv"
+    [ "$(wc -l < "~{out_prefix}.full.genome-bp.tsv")" -gt 1 ] || { echo "no path in the full graph's GBZ" >&2; exit 1; }
+    cat "~{out_prefix}.full.graph-stats.tsv" "~{out_prefix}.full.genome-bp.tsv" >&2
+    rm -rf "$toil" align join
+  >>>
+
+  output {
+    File full_gbz = "~{out_prefix}.full.gbz"
+    File full_gfa = "~{out_prefix}.full.gfa.gz"
+    File full_graph_stats = "~{out_prefix}.full.graph-stats.tsv"
+    File full_genome_bp = "~{out_prefix}.full.genome-bp.tsv"
+    File log = "~{out_prefix}.full.join.log"
+  }
+
+  runtime {
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    cpu: cpu
+    memory: "~{mem_gb} GiB"
+    disk: "~{disk_size} GB"
+    disks: "local-disk ~{disk_size} HDD"
+    preemptible: runtime_attributes.preemptible_tries
+    maxRetries: runtime_attributes.max_retries
+    awsBatchRetryAttempts: runtime_attributes.max_retries  # !UnknownRuntimeKey
+    zones: runtime_attributes.zones
+    cpuPlatform: runtime_attributes.cpuPlatform
+  }
+}

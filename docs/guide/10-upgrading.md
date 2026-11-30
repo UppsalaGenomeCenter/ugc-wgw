@@ -273,6 +273,17 @@ that never chose them are not touched.
   initialised with the `pblab` profile before 0.27.0 does not have the
   key; the profile sets it only at `init`.
 
+## The full graph (0.28.0)
+
+Nothing to do for an existing project: the graph the stage delivers is
+what it was (Cactus's clip graph, which the guide now says), no task of
+an earlier version changed, and results replay as before. New and
+optional: `"full_graph": true` under `stage_inputs.cohort_pangenome`
+writes the graph before the clip beside it. For a cohort whose graph is
+built, set it and submit the stage again with `--rerun`: the new task
+runs on the align task's cached graph and everything else replays. The
+`cohort_pangenome` stage page has the section.
+
 ## An install and the call cache (0.27.1)
 
 miniwdl's call cache replays a task only while none of its input files

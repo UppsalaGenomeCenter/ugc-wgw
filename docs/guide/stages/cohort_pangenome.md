@@ -38,10 +38,12 @@ flowchart TD
     cons["cactus-minigraph construct: the SV graph,<br/>from every member or the first construct_members"]
     cons --> cmap["cactus-graphmap: every haplotype mapped to it"]
     cmap --> align["cactus-align --pangenome"]
-    align --> chrom["cactus-graphmap-join --vcf --vcfwave --gbz --gfa"]
+    align --> chrom["cactus-graphmap-join --vcf --vcfwave --gbz --gfa:<br/>the clip graph"]
+    align -. "full_graph" .-> full["cactus-graphmap-join --gfa full --gbz full:<br/>the graph before the clip"]
     chrom --> grow["panacus: coverage histograms,<br/>growth in the cohort's order"]
   end
   grow --> gr[/"chrom_growth"/]:::result
+  full --> fo[/"chrom_full_gbzs, chrom_full_gfas"/]:::result
   chrom --> post["concat; sample IDs restored; non-trio members unphased;<br/>header lines (the raw and the vcfwave VCF)"]
   post --> freq["ugc_wgw_bcftools_freq per chromosome on the vcfwave VCF,<br/>missing genotypes kept; concat; summary"]
   post --> ms["bcftools stats per chromosome: each member's genotypes, gathered"]
@@ -76,7 +78,10 @@ or from those of the first `construct_members` members),
 `ugc_wgw_cactus_chrom_map` runs `cactus-graphmap` (every haplotype mapped
 to that graph, several at a time), `ugc_wgw_cactus_chrom_align` runs
 `cactus-align --pangenome` and `ugc_wgw_cactus_chrom_join` runs
-`cactus-graphmap-join` with `--vcf --vcfwave --gbz --gfa`; then
+`cactus-graphmap-join` with `--vcf --vcfwave --gbz --gfa` (the clip
+graph); with `full_graph`, `ugc_wgw_cactus_chrom_join_full` runs it once
+more on the align task's graph with `--gfa full --gbz full` (the graph
+before the clip, `chrom_full_gbzs` and `chrom_full_gfas`); then
 `ugc_wgw_pangenome_growth` runs panacus on the chromosome's GFA; two
 `ugc_wgw_pangenome_vcf_post` calls bring every chromosome VCF to the
 cohort's sample columns (a member without sequence in a chromosome's
@@ -107,7 +112,7 @@ built only with `build_other_contigs = true`.
 
 | Driver fills | You may override |
 |---|---|
-| `cohort_id`, `sample_ids`, `hap1_fastas`, `hap2_fastas` and `trios` (from every member's `assembly`), `sample_sexes` and `sample_sex_sources` (`XX`, `XY` or empty from every member's `assembly_call` karyotype; the sheet's sex is not used), `sv_vcf` and its index (the `cohort_merge` SV VCF of `pangenome_sv_cohort`, else of this cohort, any version and either read mode, when one exists) | `chromosomes` (the map's chr1–22, X, Y), `build_other_contigs` (false), `split_map_cores` (8: cores of each member's mapping task), `map_mem_gb` (60 GB plus 15 times the member's gzipped FASTAs), `split_cpu` (16), `split_mem_gb` (64), `split_disk_gb` (from the inputs), `construct_members` (unset: every member builds the SV graph), `construct_cpu` (4), `construct_mem_gb` (32), `chrom_cpu` (16: the map, align and join tasks), `chrom_map_cores` (4), `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32), `chrom_mem_gb_per_gb` (8; the largest of the three rules wins), `chrom_join_mem_gb_per_gb` (2), `freq_threads` (2), `freq_mem_gb` (4) |
+| `cohort_id`, `sample_ids`, `hap1_fastas`, `hap2_fastas` and `trios` (from every member's `assembly`), `sample_sexes` and `sample_sex_sources` (`XX`, `XY` or empty from every member's `assembly_call` karyotype; the sheet's sex is not used), `sv_vcf` and its index (the `cohort_merge` SV VCF of `pangenome_sv_cohort`, else of this cohort, any version and either read mode, when one exists) | `chromosomes` (the map's chr1–22, X, Y), `build_other_contigs` (false), `split_map_cores` (8: cores of each member's mapping task), `map_mem_gb` (60 GB plus 15 times the member's gzipped FASTAs), `split_cpu` (16), `split_mem_gb` (64), `split_disk_gb` (from the inputs), `construct_members` (unset: every member builds the SV graph), `full_graph` (false: the clip graph only), `construct_cpu` (4), `construct_mem_gb` (32), `chrom_cpu` (16: the map, align and join tasks), `chrom_map_cores` (4), `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32), `chrom_mem_gb_per_gb` (8; the largest of the three rules wins), `chrom_join_mem_gb_per_gb` (2), `freq_threads` (2), `freq_mem_gb` (4) |
 
 `chromosomes = ["chr20"]` under `stage_inputs.cohort_pangenome` is how the
 ladder runs (and the smoke): every haplotype is still mapped genome-wide
@@ -228,6 +233,59 @@ your own data, build one rung twice: with and without
 that is built once and kept, every member in the construct is the
 better graph; the subset is for cohorts whose construct would take days.
 
+## The clip graph, and the full graph on request
+
+The graph this stage delivers is Cactus's **clip** graph, the default of
+`cactus-graphmap-join`: haplotype sequence that stays unaligned to
+minigraph's SV graph over 10 kb or more is cut out, with the stubs that
+leaves. That is how Minigraph-Cactus keeps centromeric satellite and
+other sequence that does not align between genomes out of a graph.
+Nothing is removed for being rare: the frequency-filtered graph (Cactus's
+`filter`) is not made.
+
+Every output is of this graph: both VCFs, the frequencies, the member
+statistics, the growth curves, `chrom_gbzs` and `chrom_gfas`. What it
+means for reading them:
+
+- **A haplotype has less sequence in the graph than it brought.** The
+  cohort page shows both per chromosome: the bases the split assigned to
+  the chromosome and the bases on the haplotype's paths in the graph. On
+  chr20 the difference was 3.0 Mb per haplotype (4.7 %) for the four
+  genomes of the dev machine and 3.4 Mb (5.3 %) in a cohort of 100.
+- **Where a haplotype's sequence was cut, its genotype is missing.**
+  With the breaks between contigs, that is why a member's call rate is
+  below 1.
+- **The clip is measured against the SV graph.** A stretch of 10 kb or
+  more stays when it aligns to minigraph's graph, so what that graph was
+  built from (`construct_members`, the section above) bears on the
+  largest insertions.
+
+Since 0.28.0, `"full_graph": true` under
+`stage_inputs.cohort_pangenome` adds the graph before the clip, per
+chromosome, as `chrom_full_gbzs` and
+`chrom_full_gfas` (`<cohort_id>.pangenome.<ref>.<chr>.full.gbz`,
+`.full.gfa.gz`) with its size (`chrom_full_graph_stats`) and the bases
+per haplotype in it (`chrom_full_genome_bp`). Every haplotype's whole
+sequence is in that graph; what the clip would cut hangs in it as paths
+that share no node with another genome, so it grows with every member
+(85.0 Mb against the clip graph's 65.5 Mb for four chr20 genomes). It is
+for work that needs the complete sequence in graph coordinates. The VCFs
+and the statistics are still those of the clip graph: a VCF of the full
+graph is not made.
+
+It is a task of its own (`ugc_wgw_cactus_chrom_join_full`) on the align
+task's graph, so it can be added to a cohort that is built already
+without building anything again:
+
+```bash
+# "full_graph": true in stage_inputs.cohort_pangenome, then
+ugc-wgw submit --mode assembly --stage cohort_pangenome --cohort G1 --rerun
+```
+
+Every other task replays from the call cache, as long as the cohort's
+earlier run is still in it. On the four chr20 genomes the task took
+2 min 44 s and 3.4 GB; it asks what the join asks.
+
 ## Growth curves
 
 `chrom_growth` holds, per chromosome, panacus's coverage histograms: how
@@ -262,6 +320,7 @@ run again alone, with the earlier ones replayed.
 | `ugc_wgw_cactus_chrom_map` | `chrom_cpu` (16) | 16 GB plus 10 per mapping at once | haplotypes, `chrom_cpu / chrom_map_cores` at a time |
 | `ugc_wgw_cactus_chrom_align` | `chrom_cpu` | the rule below | haplotypes, faster than in proportion |
 | `ugc_wgw_cactus_chrom_join` | `chrom_cpu` | 16 GB plus `chrom_join_mem_gb_per_gb` (2) per Gb of haplotype sequence, at least 32 | the graph's most complex region (vcfwave) |
+| `ugc_wgw_cactus_chrom_join_full` (with `full_graph`) | `chrom_cpu` | as the join | haplotypes (not measured beyond four genomes) |
 
 The memory of the align task is the largest of three rules:
 `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32) times the

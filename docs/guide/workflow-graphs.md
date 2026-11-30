@@ -930,7 +930,7 @@ flowchart TD
 
 ## ugc_wgw_cohort_pangenome
 
-Source `workflows/ugc_wgw_cohort_pangenome.wdl`, depth 1, Mermaid source 1580 characters.
+Source `workflows/ugc_wgw_cohort_pangenome.wdl`, depth 1, Mermaid source 1698 characters.
 
 Inlined workflows: none.
 
@@ -949,24 +949,27 @@ flowchart TD
     n6["ugc_wgw_cactus_chrom_map"]:::o
     n7["ugc_wgw_cactus_chrom_align"]:::o
     n8["ugc_wgw_cactus_chrom_join"]:::o
-    n9["ugc_wgw_pangenome_growth"]:::o
+    subgraph s3["if full_graph"]
+      n9["ugc_wgw_cactus_chrom_join_full"]:::o
+    end
+    n10["ugc_wgw_pangenome_growth"]:::o
   end
-  n10["post_raw"]:::o
-  n11["post_wave"]:::o
-  subgraph s3["scatter i in range(length(requested))"]
-    n12["freq_shard"]:::o
-  end
+  n11["post_raw"]:::o
+  n12["post_wave"]:::o
   subgraph s4["scatter i in range(length(requested))"]
-    n13["member_stats_shard"]:::o
+    n13["freq_shard"]:::o
   end
-  n14["ugc_wgw_pangenome_member_stats_gather"]:::o
-  n15["concat_freq"]:::o
-  n16["ugc_wgw_pangenome_freq_summary"]:::o
-  subgraph s5["if defined(sv_vcf)"]
-    n17["ugc_wgw_vcf_split_multiallelic"]:::o
-    n18["ugc_wgw_truvari_bench"]:::o
+  subgraph s5["scatter i in range(length(requested))"]
+    n14["member_stats_shard"]:::o
   end
-  n19["ugc_wgw_manifest_write"]:::o
+  n15["ugc_wgw_pangenome_member_stats_gather"]:::o
+  n16["concat_freq"]:::o
+  n17["ugc_wgw_pangenome_freq_summary"]:::o
+  subgraph s6["if defined(sv_vcf)"]
+    n18["ugc_wgw_vcf_split_multiallelic"]:::o
+    n19["ugc_wgw_truvari_bench"]:::o
+  end
+  n20["ugc_wgw_manifest_write"]:::o
   n1 --> n3
   n1 --> n4
   n1 --> n5
@@ -977,6 +980,7 @@ flowchart TD
   n1 --> n11
   n1 --> n12
   n1 --> n13
+  n1 --> n14
   n2 --> n3
   n2 --> n4
   n3 --> n4
@@ -988,19 +992,20 @@ flowchart TD
   n6 --> n7
   n6 --> n8
   n7 --> n8
-  n8 --> n9
+  n7 --> n9
   n8 --> n10
   n8 --> n11
-  n11 --> n12
-  n11 --> n13
-  n11 --> n17
-  n12 --> n15
-  n12 --> n16
-  n13 --> n14
-  n15 --> n16
-  n17 --> n18
+  n8 --> n12
+  n12 --> n13
+  n12 --> n14
+  n12 --> n18
+  n13 --> n16
+  n13 --> n17
+  n14 --> n15
+  n16 --> n17
+  n18 --> n19
   classDef default fill:none,stroke:#8a8f95
   classDef o fill:#2c6aa0,stroke:#2c6aa0,color:#fff
   classDef b fill:#1f7a70,fill-opacity:0.10,stroke:#1f7a70,stroke-opacity:0.45
-  class s1,s2,s3,s4,s5 b
+  class s1,s2,s3,s4,s5,s6 b
 ```

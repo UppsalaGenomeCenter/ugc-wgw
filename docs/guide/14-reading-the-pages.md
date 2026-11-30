@@ -152,8 +152,11 @@ of what one more member adds at a few sizes), the graph's structure
 (haplotype sequence and reference gaps per chromosome, the node degree
 histogram, records by nesting level, vcfwave type and allele length) and
 the members' genotypes in the graph VCF (call rate, singletons, het and
-hom-alt counts). A member's call rate is the share of sites where both of
-its haplotypes have sequence in the graph; the frequency summary's call
+hom-alt counts). The graph is Cactus's clip graph: haplotype sequence
+that stays unaligned over 10 kb or more is not in it (the
+`cohort_pangenome` page; with `full_graph` the page adds the size of the
+graph before the clip). A member's call rate is the share of sites where
+both of its haplotypes have sequence in the graph; the frequency summary's call
 rate counts a member with one haplotype there as called, so it is the
 higher of the two. The member rate follows the contiguity of the assembly
 and falls as a cohort grows (the same twenty members: 0.949 in a chr20

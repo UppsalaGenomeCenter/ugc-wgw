@@ -772,6 +772,12 @@ def fixture_bytes(name: str, sid: str, stage: str, inferred_sex: str = "", index
     elif name == "chrom_graph_stats":
         chrom = PANGENOME_CHROMS[index] if index < len(PANGENOME_CHROMS) else f"chr{index}"
         text = GRAPH_STATS.format(chrom=chrom, nodes=500_000 + index * 1000, edges=700_000 + index * 1000, length=60_000_000 + index * 1_000_000)
+    elif name == "chrom_full_graph_stats":
+        chrom = PANGENOME_CHROMS[index] if index < len(PANGENOME_CHROMS) else f"chr{index}"
+        text = GRAPH_STATS.format(chrom=chrom, nodes=530_000 + index * 1000, edges=730_000 + index * 1000, length=80_000_000 + index * 1_000_000)
+    elif name == "chrom_full_genome_bp":
+        ms = members or []
+        text = GENOME_BP_HEADER + f"GRCh38#0\t1\t{60_000_000 + index * 1_000_000}\n" + "".join(f"{m}#{h}\t{2 + i}\t{64_000_000 + i * 100_000 - h * 50_000}\n" for i, m in enumerate(ms) for h in (1, 2))
     elif name == "ambiguous_contigs":
         ms = members or []
         text = AMBIGUOUS_HEADER + "".join(f"{m}.{h}\t{30 + i}\t{3_000_000_000 - i * 1_000_000}\t{18 + i}\t{2_000_000 + i * 500_000}\n"

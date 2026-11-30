@@ -307,6 +307,14 @@ How to read it:
   centromere's edge. A smaller SV graph costs a graph its
   satellite-rich stretches, for everyone, and nothing else that was
   measured.
+- **What the clip removes.** The graph is Cactus's clip graph (the
+  `cohort_pangenome` page). Of the 64.3 Mb a haplotype brings to chr20
+  on average in the cohort of 100, 60.9 Mb are in the graph: 3.4 Mb
+  (5.3 %) are cut as unaligned stretches of 10 kb or more. For the four
+  chr20 genomes of the dev machine it is 3.0 Mb of 64.6 Mb, and the
+  graph before the clip (`full_graph`) is 85.0 Mb long against 65.5 Mb,
+  because what the clip cuts is shared with no other genome. Making that
+  graph took 2 min 44 s and 3.4 GB there; nothing larger was measured.
 - **A member's call rate falls with the cohort, then levels.** The same
   twenty members have 0.949 in the graph of 20, 0.914 in the graph of 100
   and 0.912 in the graph of 200: the sites further members add are rare

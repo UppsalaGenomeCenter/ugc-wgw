@@ -558,6 +558,14 @@ class InputsTest(unittest.TestCase):
             self.cfg.stage_inputs = {"cohort_pangenome": {"construct_members": bad}}
             with self.assertRaisesRegex(UgcError, "construct_members is .* from 1 to 3 for cohort C1"):
                 inputs.generate(self.ctx("cohort", "C1", "assembly"), "cohort_pangenome")
+        # full_graph: the full (unclipped) graph beside the clip graph; a Boolean, refused otherwise before a job is submitted
+        self.cfg.stage_inputs = {"cohort_pangenome": {"full_graph": True}}
+        d = self.check_doc("cohort_pangenome", inputs.generate(self.ctx("cohort", "C1", "assembly"), "cohort_pangenome")[0])
+        self.assertIs(d["full_graph"], True)
+        for bad in ("true", 1, "full"):
+            self.cfg.stage_inputs = {"cohort_pangenome": {"full_graph": bad}}
+            with self.assertRaisesRegex(UgcError, "full_graph is .* true or false"):
+                inputs.generate(self.ctx("cohort", "C1", "assembly"), "cohort_pangenome")
         self.cfg.stage_inputs = {}
 
     def test_any_version(self):

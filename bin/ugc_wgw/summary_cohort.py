@@ -636,6 +636,23 @@ def _pangenome_entry(outs: Outputs, thr: dict[str, float] | None = None) -> dict
                     g["refgaps"] = tot
                 else:
                     per_chrom.setdefault(chrom, {}).update({"genome_" + k: v for k, v in parsed.items()})  # type: ignore[union-attr]
+    # the optional full graph (full_graph): its size and the haplotypes' sequence in it, beside the clip graph's that
+    # everything else on the page is read from; absent unless the run asked for it
+    full: dict[str, dict[str, object]] = {}
+    full_stats, full_bp = outs.opt("chrom_full_graph_stats"), outs.opt("chrom_full_genome_bp")
+    for i, q in enumerate(full_stats if isinstance(full_stats, list) else []):
+        if not (isinstance(q, str) and Path(q).exists()):
+            continue
+        _cols, rows = sp.table(sp.read_lines(Path(q)))
+        for r in rows:
+            # one file per built chromosome, in their order (as the clip graph's genome-bp tables are keyed)
+            g = full.setdefault(chroms_built[i] if i < len(chroms_built) else r.get("ref_chrom", "?"), {})
+            g.update({k: sp._num(r.get(k, "")) for k in ("nodes", "edges", "length")})
+            b = full_bp[i] if isinstance(full_bp, list) and i < len(full_bp) else None
+            if isinstance(b, str) and Path(b).exists():
+                g.update({"genome_" + k: v for k, v in sp.parse_genome_bp(sp.read_lines(Path(b))).items()})
+    if full:
+        entry["full_graph"] = {"chromosomes": full, **{k: int(sum(float(c.get(k) or 0) for c in full.values())) for k in ("nodes", "edges", "length")}}
     paths = outs.opt("chrom_degree_stats")
     if isinstance(paths, list):
         degree: dict[str, int] = {}
@@ -1913,7 +1930,21 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
                                          f"{sv.fmt((g.get('refgaps') or {}).get('n'))}, {sv.fmt_bp((g.get('refgaps') or {}).get('bp'))}" if g.get("refgaps") else "–"]  # type: ignore[union-attr]
                                         for c, g in per_chrom.items()], cls="")
                               + "<p class='small muted'>From the join's path statistics (every haplotype's path fragments) and its reference gaps: the reference intervals no "
-                                "haplotype covers in the graph (centromeres, telomeres, unassembled regions).</p>")
+                                "haplotype covers in the graph (centromeres, telomeres, unassembled regions). <b>This is Cactus's clip graph</b>, and so is "
+                                "everything else on this page: haplotype sequence that stays unaligned to the SV graph over 10 kb or more is cut out of it "
+                                "(Cactus's way of leaving out centromeric satellite and other sequence that does not align between genomes), which is why a haplotype has less sequence here than the split assigned to the chromosome "
+                                "(the table above), and why its genotype is missing at the sites inside such a stretch.</p>")
+            full_graph: dict[str, object] = cp.get("full_graph") or {}  # type: ignore[assignment]
+            full_chroms: dict[str, dict[str, object]] = full_graph.get("chromosomes") or {}  # type: ignore[assignment]
+            if full_chroms:
+                structure += ("<h4>The full graph (<code>full_graph</code>)</h4>"
+                              + _table(["chromosome", "nodes", "edges", "graph length", "clip graph length", "haplotype bp min / avg / max", "clip graph, avg"],
+                                       [[c, sv.fmt(g.get("nodes")), sv.fmt(g.get("edges")), sv.fmt_bp(g.get("length")), sv.fmt_bp((per_chrom.get(c) or {}).get("length")),
+                                         f"{sv.fmt_bp(g.get('genome_bp_min'))} / {sv.fmt_bp(g.get('genome_bp_avg'))} / {sv.fmt_bp(g.get('genome_bp_max'))}",
+                                         sv.fmt_bp((per_chrom.get(c) or {}).get("genome_bp_avg"))] for c, g in full_chroms.items()], cls="")
+                              + "<p class='small muted'>The graph before the clip, written beside the other one as <code>chrom_full_gbzs</code> and "
+                                "<code>chrom_full_gfas</code>: every haplotype's whole sequence is in it, the unaligned stretches as paths of their own. "
+                                "The VCFs, the frequencies and the curves on this page are not made from it.</p>")
             growth: dict[str, object] = cp.get("growth") or {}  # type: ignore[assignment]
             if growth.get("nonref_bp"):
                 pbody += _growth_html(growth)

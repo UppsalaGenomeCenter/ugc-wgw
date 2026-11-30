@@ -821,6 +821,10 @@ def build_cohort_pangenome(ctx: BuildContext) -> dict[str, object]:
     if n_construct is not None and (isinstance(n_construct, bool) or not isinstance(n_construct, int) or not 1 <= n_construct <= len(members)):
         raise UgcError(f"cohort_pangenome: stage_inputs construct_members is {n_construct!r}; it is the number of the cohort's first members "
                        f"whose haplotypes build the SV graph, a whole number from 1 to {len(members)} for cohort {ctx.subject_id}")
+    full_graph = ctx.ov("cohort_pangenome", "full_graph", None)
+    if full_graph is not None and not isinstance(full_graph, bool):
+        raise UgcError(f"cohort_pangenome: stage_inputs full_graph is {full_graph!r}; it is true or false (true: every chromosome's full graph, "
+                       "the one before Cactus's clip, is written beside the clip graph)")
     doc["cohort_id"] = ctx.subject_id
     doc["sample_ids"] = members
     hap1, hap2, trios, sexes, sources = [], [], [], [], []

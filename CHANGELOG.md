@@ -5,6 +5,42 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 0.28.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`, as 0.27.1; images, reference
+entries and the miniwdl plugin (0.7.0) unchanged.
+
+**`cohort_pangenome` can also write the full graph, and the guide now
+says which graph the stage delivers.** Nothing changes for an existing
+project.
+
+- The graph of this stage is, and has always been, Minigraph-Cactus's
+  **clip** graph: haplotype sequence that stays unaligned to the SV
+  graph over 10 kb or more is cut out (about 3 Mb per chr20 haplotype in
+  our measurements); nothing is filtered by allele frequency. The stage
+  page has a section on what that means for a member's call rate and for
+  large insertions, and the cohort page says so beside its tables.
+- New and optional: `"full_graph": true` under
+  `stage_inputs.cohort_pangenome` adds the graph before the clip per
+  chromosome (`chrom_full_gbzs`, `chrom_full_gfas`, with its size and
+  the bases per haplotype in it). The VCFs, frequencies, statistics and
+  growth curves remain those of the clip graph.
+- It is a task of its own on the align step's graph, and no existing
+  task changed: cached results stay valid, and a cohort that is built
+  gets its full graph by submitting the stage again with `--rerun`,
+  everything else replaying.
+
+### Details
+
+- `ugc_wgw_cactus_chrom_join_full`: `cactus-graphmap-join --gfa full
+  --gbz full --clip 0 --filter 0` on the align task's graph; on four
+  chr20 genomes 2 min 44 s, 3.4 GB, 85.0 Mb of graph against the clip
+  graph's 65.5 Mb. It asks the join's cores and memory; nothing larger
+  has been measured.
+- The driver refuses a `full_graph` that is not true or false before a
+  job is submitted. The smoke test sets the option.
+
 ## 0.27.1
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

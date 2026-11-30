@@ -52,7 +52,7 @@
 # Stages default to subject HG002 (sample stages) or the cohort of their mode (cohort stages);
 # singleton/cohort_merge run in standalone, upstream/cohort_call/downstream in joint,
 # assembly/assembly_call/cohort_pangenome in assembly (cohort SMOKE, chromosomes chr20 only: init
-# sets stage_inputs.cohort_pangenome.chromosomes, and cohort_tr.outlier_min_called = 4 for the four members). Joint mode uses cohort SMOKEJ (same members) because results paths
+# sets stage_inputs.cohort_pangenome.chromosomes and full_graph, and cohort_tr.outlier_min_called = 4 for the four members). Joint mode uses cohort SMOKEJ (same members) because results paths
 # do not encode the mode and cohort_merge would otherwise count as done after standalone.
 set -euo pipefail
 
@@ -200,11 +200,13 @@ import json, sys
 path = sys.argv[1]
 doc = json.load(open(path))
 doc.setdefault("stage_inputs", {}).setdefault("cohort_pangenome", {})["chromosomes"] = ["chr20"]
+# the optional full (unclipped) graph beside the clip graph: one short task more, so that the smoke runs it
+doc["stage_inputs"]["cohort_pangenome"]["full_graph"] = True
 # four members: cohort_tr's outlier scan needs its floor of called members lowered to run at all
 doc["stage_inputs"].setdefault("cohort_tr", {})["outlier_min_called"] = 4
 json.dump(doc, open(path, "w"), indent=2, sort_keys=True)
 PY
-  log "stage_inputs.cohort_pangenome.chromosomes = [chr20]; stage_inputs.cohort_tr.outlier_min_called = 4"
+  log "stage_inputs.cohort_pangenome.chromosomes = [chr20], full_graph = true; stage_inputs.cohort_tr.outlier_min_called = 4"
   if [ -n "$hifiasm_threads" ]; then
     # the request and the command's -t both come from this workflow input; a policy row would change only the request
     python3 - "$project/.ugc-wgw/config.json" "$hifiasm_threads" <<'PY'

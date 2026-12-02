@@ -77,3 +77,10 @@ with pbdv on 2026-11-11, with sawfish 2.3.1 behind it now.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-11-29 | 0.26.0 | v4.1.0 | HG002 singleton (chr20, pbalign) | pbdv (gpu; DeepVariant 1.10.0 model) | sawfish 2.3.1 | 0.9979 / 0.9988 / 0.9984 | 0.9516 / 0.9488 / 0.9502 | 0.8067 / 0.8668 / 0.8357 | 0.9239 / 0.9284 / 0.9261 | 0.9091 |
 
+pblab 20261201b (0.29.0 in development; `run.sh eval pblab`): pbalign
+with the tie fix of 20261130b, pbdv on a GPU. The scores are those of
+20261126b to the last digit.
+
+| date | ugc-wgw | upstream | run | small-variant caller | SV caller | SNV R / P / F1 | indel R / P / F1 | SV bench R / P / F1 | SV refine R / P / F1 | SV GT concordance (bench) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-02 | 0.28.0 | v4.1.0 | HG002 singleton (chr20, pbalign) | pbdv (gpu; DeepVariant 1.10.0 model) | sawfish 2.3.1 | 0.9979 / 0.9988 / 0.9984 | 0.9516 / 0.9488 / 0.9502 | 0.8067 / 0.8668 / 0.8357 | 0.9239 / 0.9284 / 0.9261 | 0.9091 |

@@ -57,6 +57,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--assembler", choices=config.ASSEMBLERS, default=None,
                    help="assembler of the assembly stage: hifiasm (default) or pblab's pbhifiasm (preview; HiFi-only "
                         "samples, it has no trio binning)")
+    s.add_argument("--assembly-aligner", choices=config.ASSEMBLY_ALIGNERS, default=None,
+                   help="aligner of the reads to the sample's own assembly in the assembly stage: minimap2 (default) or "
+                        "pblab's pbalign (preview)")
     s.add_argument("--gpu-type", default=None, metavar="TYPE",
                    help="SLURM gres type of the GPU tasks (sbatch --gres gpu:TYPE:N); empty = any GPU (gpu:N)")
     s.add_argument("--parabricks-gpus", type=int, default=None, metavar="N", help="GPUs per Parabricks task (default 4)")
@@ -369,6 +372,7 @@ def cmd_init(a: argparse.Namespace) -> int:
         deepvariant=str(pick(a.deepvariant, "deepvariant", "cpu")), gpu_type=str(pick(a.gpu_type, "gpu_type", "")),
         aligner=str(pick(a.aligner, "aligner", "pbmm2")),
         assembler=str(pick(a.assembler, "assembler", "hifiasm")),
+        assembly_aligner=str(pick(a.assembly_aligner, "assembly_aligner", "minimap2")),
         parabricks_gpus=int(pick(a.parabricks_gpus, "parabricks_gpus", 4)),  # type: ignore[arg-type]
         stage_inputs=profile.get("stage_inputs"), prices=profile.get("prices"),  # type: ignore[arg-type]
         summary_thresholds=profile.get("summary_thresholds"), input_thresholds=profile.get("input_thresholds"),  # type: ignore[arg-type]

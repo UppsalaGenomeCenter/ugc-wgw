@@ -330,6 +330,16 @@ lengths identical at 99.0 to 99.2% of the loci. On the dev machine
 `ugc_wgw_pbalign_align` took 100 s per chr20 sample (pbmm2: 14 minutes)
 and `ugc_wgw_pbdv_call_gpu` 112 s on an RTX 2080 Ti.
 
+Release 20261201b (0.29.0), with the tie fix in pbalign, gives the same
+picture once more, to the last digit of the scores: SNV F1 0.9984, indel
+F1 0.9502, SV F1 after refine 0.9261; 99.0 to 99.2% of the small
+variants shared inside the benchmark regions, 52 to 55% outside them on
+chr20, SV sets at F1 0.98 inside, TRGT allele lengths identical at 99.0
+to 99.2% of the loci. The fix concerns reads that fit two places
+exactly equally, which are rare on GRCh38; the reads the two aligners
+place differently are the ones without a confident place under either.
+The two tasks took 29 s and 40 s per chr20 sample this time.
+
 ## A worked policy
 
 `examples/resources.tsv` is a policy for one real cluster: 48-core, 384000

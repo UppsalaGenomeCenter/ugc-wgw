@@ -39,7 +39,7 @@ class StagesTest(unittest.TestCase):
                          "ugc_wgw_container_registry": True,
                          "father_id": False, "mother_id": False, "father_hifi_reads": False, "mother_hifi_reads": False,
                          "hifiasm_extra_params": False, "hifiasm_mem_gb": False, "trio_low_depth_gb": False,
-                         "assembler": False, "hifiasm_telomere_motif": False, "keep_read_alignment": False, "flagger_threads": False,
+                         "assembler": False, "read_aligner": False, "pbhifiasm_memory_preset": False, "hifiasm_telomere_motif": False, "keep_read_alignment": False, "flagger_threads": False,
                          "trioeval_c": False},
             "assembly_call": {"ugc_wgw_version": True, "sample_id": True, "hap_fastas": True, "haplotype_labels": True, "trio": True,
                               "read_small_variant_vcf": False, "read_small_variant_vcf_index": False, "flagger_bed": False,

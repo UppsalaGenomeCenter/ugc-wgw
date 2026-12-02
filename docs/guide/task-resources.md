@@ -32,6 +32,7 @@ Reading the tables:
 | `run_parabricks_deepvariant` | 48 | 192G | singleton, upstream | cpu from input default; memory from input default; command uses threads; gpu |
 | `pbmm2_align_wgs` | 32 | 64G | singleton, upstream | cpu from input default; memory from input default; command uses threads |
 | `ugc_wgw_flagger_align` | 32 | 64G | assembly | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads |
+| `ugc_wgw_pbalign_align_asm` | 32 | 64G | assembly | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads; command uses mem |
 | `ugc_wgw_pbdv_call_cpu` | 32 | 64G | singleton, upstream | cpu from input default; memory from input default; command uses threads |
 | `sawfish_call` | 32 | 32G | singleton, upstream, cohort_call | cpu from input default; memory from input default; command uses threads |
 | `sawfish_discover` | 32 | 32G | singleton, upstream | cpu from input default; memory from input default; command uses threads |
@@ -288,7 +289,7 @@ Reading the tables:
 
 ## ugc_wgw_assembly
 
-13 tasks, in first-call order.
+14 tasks, in first-call order.
 
 | task | cpu | memory | notes | source |
 |---|---|---|---|---|
@@ -301,6 +302,7 @@ Reading the tables:
 | `ugc_wgw_hifiasm_assemble` | 48 | 288G | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/hifiasm.wdl:9` |
 | `ugc_wgw_gfatools_gfa2fa` | 2 | 4G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/gfatools.wdl:9` |
 | `ugc_wgw_flagger_align` | 32 | 64G | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:7` |
+| `ugc_wgw_pbalign_align_asm` | 32 | 64G | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pblab/pblab.wdl:523` |
 | `ugc_wgw_flagger_correct_bam` | 8 | 16G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:116` |
 | `ugc_wgw_flagger_hmm` | 16 | 32G | cpu from workflow input default; cpu input: flagger_threads; memory from workflow input default; memory input: flagger_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:208` |
 | `ugc_wgw_assembly_contig_qc` | 2 | 8G | cpu from input default; memory from input default | `workflows/ugc_wgw/assembly/contig_qc.wdl:7` |

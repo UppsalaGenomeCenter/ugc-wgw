@@ -28,10 +28,10 @@ ghcr.io/uppsalagenomecenter/haplogrep3@sha256:12de1423817083013a974595cabb4ca8aa
 # Validation only (tests/smoke/run.sh validate; docs/DESIGN.md §18 2026-11-11): aardvark 1.1.0 (PacBio's small-variant comparer, MIT),
 # the bioconda build as published on quay.io; it scores the smoke's HG002 calls against GIAB's v5.0q benchmark. No workflow task uses it:
 quay.io/biocontainers/aardvark@sha256:931f07ac6f645c465eb214880e05b0a9290bae697c9921807397008c12554a5a
-# pblab 20261126b (PacBio's preview tools, BSD-3-Clause-Clear) on upstream's pb_wdl_base, pushed 2026-11-28: pbalign (pbweave until
+# pblab 20261201b (PacBio's early-access tools, BSD-3-Clause-Clear) on upstream's pb_wdl_base, pushed 2026-12-02: pbalign (pbweave until
 # 20261021), pbdv and pbhifiasm, run only by projects that choose them (config.json aligner: pbalign, deepvariant: pbdv | pbdv-cpu,
-# assembler: pbhifiasm; docs/DESIGN.md §17 2026-11-28, §18 2026-11-11 and 2026-11-28):
-ghcr.io/uppsalagenomecenter/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff
+# assembler: pbhifiasm, assembly_aligner: pbalign; docs/DESIGN.md §17 2026-11-28 and 2026-12-02, §18 2026-11-11, 2026-11-28, 2026-12-02):
+ghcr.io/uppsalagenomecenter/pblab@sha256:9308fbcad3f6ea035e38b543f77e3f3ba8ef50d81bf1bada9f537ba7812b90ba
 # kanpig 2.0.2 (ACEnglish/kanpig, MIT) on upstream's pb_wdl_base, pushed 2026-11-19: the long-read SV genotyper of cohort_graph_gt
 # (a pileup index and the genotypes per member; docs/DESIGN.md §13, §18 2026-11-19):
 ghcr.io/uppsalagenomecenter/kanpig@sha256:59504c7d557c97bba4e17fcd4cdfbd2b98445c1e6d6c286e81ab122ca4fad92d

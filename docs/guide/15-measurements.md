@@ -307,6 +307,33 @@ How to read it:
   centromere's edge. A smaller SV graph costs a graph its
   satellite-rich stretches, for everyone, and nothing else that was
   measured.
+- **The same test at 100 of 200.** The rung of 200 built again at
+  0.27.0 with `construct_members` 100, against its graph with every
+  member in the construct:
+
+  | | 20 of 100 | 100 of 200 |
+  |---|---|---|
+  | chromosome in all | 5 h 58 min for 18 h 47 min | 22 h 25 min for 29 h 56 min |
+  | a member's SV genotypes found again, in / outside the construct | 80.9 / 80.8 % | 88.4 / 88.6 % |
+  | 100 kb windows of equal net length, away from the hard stretches | 99.6 % | 99.7 % |
+  | SV bases described there | the same | 0.5 to 1 % fewer |
+  | windows of equal net length in the hard stretches | 92 % | 96 % |
+  | SV bases described there | 18 % fewer | 5 % fewer |
+  | alleles of 10 kb or more without a counterpart | 123 of 253 | 23 of 420 |
+
+  With a hundred members in the construct the loss is a few per cent,
+  confined to the satellite-rich stretches, and the large alleles are
+  there again; the member call rate is the full graph's (0.9125 against
+  0.9086) and each haplotype has as much sequence in the graph. The four
+  tasks took 11 h 11 min (construct), 2 h 45 min, 3 h 41 min and 4 h
+  48 min. Not known: whether the loss follows the share of members in
+  the construct or their number; the two tests differ in both.
+- **The align task's memory follows its cores, not the construct.** The
+  rung of 200 peaked at 139 GB with a construct of 100 and at 144 GB
+  with every member, both on 48 cores; the rung of 100 took 55 GiB on
+  16 cores and 118 GB on 48. The request (32 GB plus 8 per Gb of
+  haplotype sequence: 239 GB at 200 members) has been ample at 48
+  cores so far.
 - **What the clip removes.** The graph is Cactus's clip graph (the
   `cohort_pangenome` page). Of the 64.3 Mb a haplotype brings to chr20
   on average in the cohort of 100, 60.9 Mb are in the graph: 3.4 Mb
@@ -396,10 +423,10 @@ minimap2 picks one at random, so each keeps half the coverage; pbweave
 picks the first sequence of the reference, always. Flagger then sees one
 haplotype without reads and the other with too many, and a methylation
 pileup would give one haplotype every read of such a stretch. That is
-why this step has no aligner setting. (pbweave also writes none of the
-`MD`, `cs` and `de` tags secphase needs.) Against GRCh38, where there is
-one copy of everything, the same aligner agrees with pbmm2 (the section
-on the pblab tools above).
+why this step had no aligner setting until 0.29.0. (pbweave also writes
+none of the `MD`, `cs` and `de` tags secphase needs.) Against GRCh38,
+where there is one copy of everything, the same aligner agrees with
+pbmm2 (the section on the pblab tools above).
 
 pbalign, the same aligner under its new name (pblab 20261126b), was put
 to the same test on 2026-11-28, with the stage's own kept alignment as
@@ -419,6 +446,36 @@ hap1. On GRCh38 the same reads have 23 exact ties among 185,413, so the
 rule has little to act on there; the reads the two aligners place
 differently (4.3 %) are low-quality placements in the centromere's
 satellites under either.
+
+**Fixed in pblab 20261130b.** The rule was reported to the developers on
+2026-11-29 and changed the next day: ties are broken by a hash of the
+read. With pblab 20261201b (0.29.0) the same test reads
+
+| primary alignments | on hap1 | on hap2 | mapping quality 0, hap1 / hap2 |
+|---|---|---|---|
+| minimap2 | 93,178 | 92,252 | 8,922 / 8,704 |
+| pbalign 20261201b | 93,248 | 92,184 | 8,954 / 8,634 |
+
+and the `assembly` stage of the four smoke members with
+`assembly_aligner` pbalign (`run.sh eval pbalign-asm`; the contigs are
+the same, replayed) gives, beside the stage with minimap2:
+
+| member | Flagger, haploid: minimap2 | pbalign | Dup: minimap2 | pbalign | 5mC sites: minimap2 | pbalign |
+|---|---|---|---|---|---|---|
+| HG002 (trio) | 98.74 % | 98.77 % | 1.04 % | 1.04 % | 1,642,001 | 1,642,164 |
+| HG003 | 98.63 % | 98.62 % | 1.21 % | 1.20 % | 1,634,201 | 1,634,256 |
+| HG004 | 98.14 % | 98.06 % | 1.53 % | 1.61 % | 1,602,544 | 1,602,532 |
+| HG002ds | 98.14 % | 98.04 % | 1.10 % | 1.22 % | 1,567,521 | 1,567,268 |
+
+Flagger cannot tell the two alignments apart beyond a tenth of a per
+cent, and the pileup finds the same sites to one in ten thousand. The
+alignment task took 41 s on average where the minimap2 task takes 6 min
+49 s; most of the 41 s is not the alignment (10 s) but the two tags the
+filter before Flagger reads and pbalign does not write, `MD` and `de`,
+added in passes of their own. On GRCh38 the fix moves 0.25 % of these
+reads, and the agreement with pbmm2 is what it was. What a whole genome
+takes, and whether the two passes stay small beside it, the cluster has
+to say.
 
 ## pbhifiasm beside hifiasm
 
@@ -447,6 +504,16 @@ everywhere, not always, and the one difference found is on the sample
 with the least coverage. Outside the stage, HG003's reads with 24
 threads: 6 min 22 s and 21 GB against hifiasm's 17 GB, twice the same
 bytes. A trio child is refused (pbhifiasm has no trio binning).
+
+pblab 20261201b (0.29.0) was put through the same comparison. The
+contigs are the same as with the release before it in every case: HG003
+and HG004 identical to hifiasm's, HG002ds with the same one difference
+and the same Flagger figures. The task took 1 min 31 s per member on
+average, and outside the stage HG003's reads with 24 threads took 2 min
+12 s at 22.6 GB (6 min 22 s before), or 2 min 55 s at 10.0 GB with
+`--memory-preset LOW_MEMORY` (`pbhifiasm_memory_preset`), the contigs
+unchanged.
+
 What a 20x genome takes, and how often a whole assembly differs, the dev
 machine cannot say: PacBio's figure is minutes on 64 cores at 78 GiB,
 against two hours on 48 cores for hifiasm on the cluster.

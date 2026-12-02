@@ -138,6 +138,25 @@ class InputsTest(unittest.TestCase):
         self.assertEqual((again.aligner, again.deepvariant), ("pbalign", "pbdv"))
         self.cfg.aligner = "pbmm2"
 
+    def test_assembly_aligner_choice(self):
+        """assembly_aligner: the workflow's read_aligner, written only when it is not minimap2; a stage input works too."""
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")[0])
+        self.assertNotIn("read_aligner", d)                  # a default project keeps the inputs document it always had
+        self.cfg.assembly_aligner = "pbalign"
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")[0])
+        self.assertEqual(d["read_aligner"], "pbalign")
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "K1", "assembly"), "assembly")[0])
+        self.assertEqual((d["read_aligner"], "father_id" in d), ("pbalign", True))   # a trio keeps hifiasm and may take pbalign
+        self.cfg.assembly_aligner = "minimap2"
+        self.cfg.stage_inputs = {"assembly": {"read_aligner": "pbalign"}}
+        d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")[0])
+        self.assertEqual(d["read_aligner"], "pbalign")
+        self.cfg.stage_inputs = {"assembly": {"read_aligner": "winnowmap"}}
+        with self.assertRaisesRegex(UgcError, "assembly_aligner must be one of minimap2, pbalign"):
+            inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")
+        self.cfg.stage_inputs = {}
+        self.assertEqual(config.check_assembly_aligner(" PBalign "), "pbalign")
+
     def test_assembler_choice(self):
         """assembler: written to the assembly inputs only when it is not hifiasm; pbhifiasm refuses a trio."""
         d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "S1", "assembly"), "assembly")[0])

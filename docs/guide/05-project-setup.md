@@ -69,6 +69,7 @@ Provenance.
 | `--deepvariant cpu\|gpu\|parabricks\|pbdv\|pbdv-cpu` | `cpu` | Small-variant caller of `singleton` and `upstream`: DeepVariant on CPUs, its `call_variants` step on one GPU, NVIDIA Parabricks, or pblab's pbdv (preview) on one GPU or on CPUs (chapter 12, "GPU tasks" and "The pblab tools"). |
 | `--aligner pbmm2\|pbalign` | `pbmm2` | Aligner of the HiFi reads in `singleton` and `upstream`: pbmm2, or pblab's pbalign (preview; `pbweave`, its name until pblab 20261021, is read as `pbalign`). |
 | `--assembler hifiasm\|pbhifiasm` | `hifiasm` | Assembler of the `assembly` stage: hifiasm, or pblab's pbhifiasm (preview; HiFi-only samples). |
+| `--assembly-aligner minimap2\|pbalign` | `minimap2` | Aligner of the reads to the sample's own assembly in the `assembly` stage: minimap2, or pblab's pbalign (preview). |
 | `--gpu-type TYPE` | empty | SLURM gres type of the GPU tasks (`a100`: `--gres gpu:a100:N`); empty asks for any GPU (`gpu:N`). |
 | `--parabricks-gpus N` | `4` | GPUs per Parabricks task; even (Parabricks' partition mode refuses an odd count) and not more than one node's. |
 
@@ -104,6 +105,7 @@ sorted by key.
 | `deepvariant` | `"cpu"` | `cpu`, `gpu`, `parabricks`, `pbdv` or `pbdv-cpu`: fills `use_gpu`, `use_parabricks_deepvariant`, `use_pbdv` and Parabricks' GPU count for `singleton` and `upstream`; the GPU type goes to the plugin at submit (chapter 12). |
 | `aligner` | `"pbmm2"` | `pbmm2` or `pbalign` (`pbweave` is read as `pbalign`): fills `aligner` for `singleton` and `upstream` (only when it is not the default, so an existing project's inputs do not change). |
 | `assembler` | `"hifiasm"` | `hifiasm` or `pbhifiasm`: fills `assembler` for `assembly`, likewise only when it is not the default. |
+| `assembly_aligner` | `"minimap2"` | `minimap2` or `pbalign`: fills `read_aligner` for `assembly`, likewise only when it is not the default. |
 | `gpu_type`, `parabricks_gpus` | `""`, `4` | The gres type (applied by the plugin at submit, not an input: changing it keeps the call cache; empty = any GPU of the partition) and the Parabricks GPU count (even) behind that switch. |
 | `stage_inputs` | `{}` | Per-stage input overrides, below. |
 | `profile` | `{}` | The profile `init --profile` applied: `name`, `path`, `sha256`, `applied` (the keys it set). Informational. |
@@ -167,25 +169,30 @@ win over it. The same holds for the `aligner` key.
 
 ### Choosing pblab's tools (preview)
 
-PacBio's pblab release (20261126b in this version) ships an aligner,
+PacBio's pblab release (20261201b in this version) ships an aligner,
 pbalign (called pbweave until release 20261021), pbdv, a reimplementation
 of DeepVariant 1.10.0's PacBio model, and pbhifiasm, a reimplementation of
-hifiasm; PacBio marks every tool of it Preview. A project can use any of
-them in the place of pbmm2, DeepVariant and hifiasm:
+hifiasm. Its authors call it early access: a research project, not a
+supported PacBio product, whose tools still change from release to
+release. A project can use any of them in the place of pbmm2, DeepVariant,
+hifiasm and, in the assembly stage, minimap2:
 
 ```bash
 ugc-wgw init <project> ... --profile pblab                         # pbalign, pbdv on one GPU, pbhifiasm
 ugc-wgw init <project> ... --aligner pbalign --deepvariant pbdv-cpu  # the read tools without a GPU
 ugc-wgw init <project> ... --deepvariant pbdv                      # the caller alone
 ugc-wgw init <project> ... --assembler pbhifiasm                   # the assembler alone
+ugc-wgw init <project> ... --assembly-aligner pbalign              # the reads on the sample's own assembly
 ```
 
 or, in an existing project, the keys in `config.json` (`"aligner":
-"pbalign"`, `"deepvariant": "pbdv"`, `"assembler": "pbhifiasm"`). A
-project whose `config.json` says `"aligner": "pbweave"` runs pbalign from
-this version on. Nothing else changes: the stages, the outputs and their
-names are the same, and every later tool reads the new BAM, VCF and
-contigs as it read the old ones. What to know before choosing them:
+"pbalign"`, `"deepvariant": "pbdv"`, `"assembler": "pbhifiasm"`,
+`"assembly_aligner": "pbalign"`). The `pblab` profile does not set the
+last one: it is the newest of the four and is chosen by itself. A
+project whose `config.json` says `"aligner": "pbweave"` runs pbalign.
+Nothing else changes: the stages, the outputs and their names are the
+same, and every later tool reads the new BAM, VCF and contigs as it read
+the old ones. What to know before choosing them:
 
 - The defaults stay pbmm2, DeepVariant and hifiasm. The evidence for the
   pblab tools is PacBio's own HG002 figures and this pipeline's
@@ -207,11 +214,19 @@ contigs as it read the old ones. What to know before choosing them:
   `mixed_assemblers`: nothing is refused, but joint calls, frequencies
   and a graph can show the difference as a batch effect, so keep a
   cohort on one set unless you are comparing.
-- pbalign sends a read that fits two sequences of the reference equally
-  well to the one that comes first in the FASTA. On GRCh38 exact ties are
-  rare; on a diploid assembly they are every stretch the haplotypes
-  share, which is why the assembly stage aligns the reads to their own
-  assembly with minimap2 whatever the `aligner` key says (chapter 15).
+- Until pblab 20261126b pbalign sent a read that fits two sequences of
+  the reference equally well to the one that comes first in the FASTA.
+  On a diploid assembly that is every stretch the haplotypes share, which
+  is why the assembly stage kept minimap2. Since 20261130b ties are
+  broken by a per-read hash, the reads spread over both haplotypes as
+  minimap2's do, and Flagger reads the two alignments alike (chapter 15):
+  `assembly_aligner` now offers pbalign for that step. The `aligner` key
+  does not reach it; the two are chosen separately.
+- pbalign writes no `MD`, `cs` or `de` tag. For the reads on GRCh38
+  nothing in the pipeline reads them. For the reads on the assembly the
+  filter before Flagger does, so that task adds `MD` (samtools) and `de`
+  (computed as minimap2 defines it) in two passes that take longer than
+  the alignment itself.
 - The fail-reads path of `upstream` (a few tandem-repeat loci) keeps pbmm2;
   a sample that enters as an aligned BAM skips the aligner whatever the key.
 

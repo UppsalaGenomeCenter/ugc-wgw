@@ -23,6 +23,9 @@ workflow ugc_wgw_assembly {
       assembler_used: {
         description: "The assembler that ran (hifiasm)"
       },
+      read_aligner_used: {
+        description: "The aligner that put the reads on the sample's own assembly (minimap2 or pbalign)"
+      },
       assembler_version: {
         description: "Its version line, one file"
       },
@@ -104,6 +107,12 @@ workflow ugc_wgw_assembly {
     }
     assembler: {
       description: "The assembler behind the output contract: hifiasm (default) or pbhifiasm (pblab, preview: a reimplementation of hifiasm; HiFi-only samples, since it has no trio binning); anything else, and pbhifiasm with both parents' reads, fails at the start"
+    }
+    read_aligner: {
+      description: "The aligner of the reads to the sample's own diploid assembly (HMM-Flagger's input, the kept alignment, the 5mC pileup's input): minimap2 (default) or pbalign (pblab, preview; MD and de tags are added for the read filter that follows); anything else fails at the start"
+    }
+    pbhifiasm_memory_preset: {
+      description: "pbhifiasm --memory-preset when the assembler is pbhifiasm: FAST_MODE (default), LOW_MEMORY or ULTRA_LOW_MEMORY; the contigs do not depend on it"
     }
     hifiasm_telomere_motif: {
       description: "hifiasm --telo-m motif (CCCTAA for human); an empty string disables telomere identification. Changing it changes the hifiasm command and so the call-cache key of every sample"
@@ -207,6 +216,8 @@ workflow ugc_wgw_assembly {
     String ugc_wgw_version
     String sample_id
     String assembler = "hifiasm"
+    String read_aligner = "minimap2"
+    String pbhifiasm_memory_preset = "FAST_MODE"
     String hifiasm_telomere_motif = "CCCTAA"
     Array[File] hifi_reads
     String? father_id
@@ -330,6 +341,7 @@ workflow ugc_wgw_assembly {
     call PbLab.ugc_wgw_pbhifiasm_assemble { input:
       sample_id = sample_id,
       reads_fastas = samtools_fasta_child.fasta,
+      memory_preset = pbhifiasm_memory_preset,
       threads = hifiasm_threads,
       mem_gb = hifiasm_mem_gb,
       ugc_wgw_container_registry = ugc_wgw_container_registry,
@@ -374,39 +386,62 @@ workflow ugc_wgw_assembly {
     File primary_fa_stats = primary_gfa2fa.stats[0]
   }
 
-  # the sample's reads back on its own diploid assembly: HMM-Flagger's input, the kept alignment, the pileup's input
-  call Flagger.ugc_wgw_flagger_align { input:
-    sample_id = sample_id,
-    reads_bams = hifi_reads,
-    hap_fastas = ugc_wgw_gfatools_gfa2fa.zipped_fasta,
-    threads = flagger_align_threads,
-    mem_gb = flagger_align_mem_gb,
-    ugc_wgw_container_registry = ugc_wgw_container_registry,
-    runtime_attributes = default_runtime_attributes
+  # the sample's reads back on its own diploid assembly: HMM-Flagger's input, the kept alignment, the pileup's input.
+  # The read-aligner seam: either task delivers the same three files
+  if (read_aligner != "minimap2" && read_aligner != "pbalign") {
+    call Fail.ugc_wgw_fail as fail_read_aligner { input:  # !UnusedCall
+      message = "read_aligner '" + read_aligner + "' is not implemented (minimap2, pbalign)",
+      runtime_attributes = default_runtime_attributes
+    }
   }
+  if (read_aligner == "minimap2") {
+    call Flagger.ugc_wgw_flagger_align { input:
+      sample_id = sample_id,
+      reads_bams = hifi_reads,
+      hap_fastas = ugc_wgw_gfatools_gfa2fa.zipped_fasta,
+      threads = flagger_align_threads,
+      mem_gb = flagger_align_mem_gb,
+      ugc_wgw_container_registry = ugc_wgw_container_registry,
+      runtime_attributes = default_runtime_attributes
+    }
+  }
+  if (read_aligner == "pbalign") {
+    call PbLab.ugc_wgw_pbalign_align_asm { input:
+      sample_id = sample_id,
+      reads_bams = hifi_reads,
+      hap_fastas = ugc_wgw_gfatools_gfa2fa.zipped_fasta,
+      threads = flagger_align_threads,
+      mem_gb = flagger_align_mem_gb,
+      ugc_wgw_container_registry = ugc_wgw_container_registry,
+      runtime_attributes = default_runtime_attributes
+    }
+  }
+  File asm_reads_bam = select_first([ugc_wgw_flagger_align.bam, ugc_wgw_pbalign_align_asm.bam])
+  File asm_reads_bam_index = select_first([ugc_wgw_flagger_align.bam_index, ugc_wgw_pbalign_align_asm.bam_index])
+  File asm_dip_fasta = select_first([ugc_wgw_flagger_align.dip_fasta, ugc_wgw_pbalign_align_asm.dip_fasta])
   call Flagger.ugc_wgw_flagger_correct_bam { input:
     sample_id = sample_id,
-    bam = ugc_wgw_flagger_align.bam,
-    bam_index = ugc_wgw_flagger_align.bam_index,
+    bam = asm_reads_bam,
+    bam_index = asm_reads_bam_index,
     runtime_attributes = default_runtime_attributes
   }
   call Flagger.ugc_wgw_flagger_hmm { input:
     sample_id = sample_id,
     bam = ugc_wgw_flagger_correct_bam.corrected_bam,
     bam_index = ugc_wgw_flagger_correct_bam.corrected_bam_index,
-    dip_fasta = ugc_wgw_flagger_align.dip_fasta,
+    dip_fasta = asm_dip_fasta,
     threads = flagger_threads,
     mem_gb = flagger_mem_gb,
     runtime_attributes = default_runtime_attributes
   }
   if (keep_read_alignment) {
-    File kept_bam = ugc_wgw_flagger_align.bam
-    File kept_bam_index = ugc_wgw_flagger_align.bam_index
+    File kept_bam = asm_reads_bam
+    File kept_bam_index = asm_reads_bam_index
   }
   # 5mC in assembly coordinates; upstream's task under its own name, on a BAM without haplotype tags (one row type, Total)
   call Methbat.methbat_pileup as asm_methbat_pileup { input:
-    haplotagged_bam = ugc_wgw_flagger_align.bam,
-    haplotagged_bam_index = ugc_wgw_flagger_align.bam_index,
+    haplotagged_bam = asm_reads_bam,
+    haplotagged_bam_index = asm_reads_bam_index,
     min_mapq = asm_pileup_min_mapq,
     out_prefix = "~{sample_id}.asm.reads",
     runtime_attributes = default_runtime_attributes
@@ -452,6 +487,7 @@ workflow ugc_wgw_assembly {
 
   output {
     String assembler_used = assembler
+    String read_aligner_used = read_aligner
     File assembler_version = select_first([ugc_wgw_hifiasm_assemble.version, ugc_wgw_pbhifiasm_assemble.version])
     Array[String] haplotype_labels = labels
     Array[File] hap_fastas = ugc_wgw_gfatools_gfa2fa.zipped_fasta

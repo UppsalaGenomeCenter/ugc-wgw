@@ -1,8 +1,8 @@
 version 1.0
 
-# ugc-pacbio-wgw — pblab's preview tools as tasks: pbalign alignment (pbweave until pblab 20261021), pbdv small-variant calling (GPU and CPU) and pbhifiasm assembly, with the shims that make their outputs what pbmm2's, upstream's DeepVariant and our hifiasm tasks deliver
+# ugc-pacbio-wgw — pblab's preview tools as tasks: pbalign alignment to the reference (pbweave until pblab 20261021) and to the sample's own assembly, pbdv small-variant calling (GPU and CPU) and pbhifiasm assembly, with the shims that make their outputs what pbmm2's, upstream's DeepVariant and our hifiasm tasks deliver
 # origin: none
-# see docs/DESIGN.md §17 (pblab 20261021; 20261126b, 2026-11-28), §18 (2026-11-11, 2026-11-28); docs/ENTRYPOINTS.md §3, §4, §8
+# see docs/DESIGN.md §17 (pblab 20261021; 20261126b, 2026-11-28; 20261201b, 2026-12-02), §18 (2026-11-11, 2026-11-28, 2026-12-02); docs/ENTRYPOINTS.md §3, §4, §8
 
 import "../../../vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/structs.wdl"
 
@@ -143,7 +143,7 @@ task ugc_wgw_pbalign_align {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:9308fbcad3f6ea035e38b543f77e3f3ba8ef50d81bf1bada9f537ba7812b90ba"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -269,7 +269,7 @@ task ugc_wgw_pbdv_call_gpu {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:9308fbcad3f6ea035e38b543f77e3f3ba8ef50d81bf1bada9f537ba7812b90ba"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -392,7 +392,7 @@ task ugc_wgw_pbdv_call_cpu {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:9308fbcad3f6ea035e38b543f77e3f3ba8ef50d81bf1bada9f537ba7812b90ba"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -436,11 +436,14 @@ task ugc_wgw_pbhifiasm_assemble {
     purge_level: {
       description: "Purge level of the duplicate haplotigs (pbhifiasm -l, as hifiasm -l); unset: the tool's default, 3"
     }
+    memory_preset: {
+      description: "pbhifiasm --memory-preset (pblab 20261201b): FAST_MODE (the tool's default), LOW_MEMORY (about half the memory at up to twice the time) or ULTRA_LOW_MEMORY; the contigs are the same in every mode (dev machine, chr20: 22.6 GB and 2 min 12 s, 10.0 GB and 2 min 55 s)"
+    }
     threads: {
       description: "Threads (pbhifiasm -j); about half were busy on the dev machine"
     }
     mem_gb: {
-      description: "Memory (GB); PacBio's figures are 78 GiB for 60 Gb of reads and 115 GiB for 90 Gb"
+      description: "Memory (GB); PacBio's figures for 20261201b are 79 to 89 GiB for 60 Gb of reads and 113 to 123 GiB for 90 Gb in FAST_MODE"
     }
     ugc_wgw_container_registry: {
       description: "Registry holding the ugc-built images"
@@ -454,6 +457,7 @@ task ugc_wgw_pbhifiasm_assemble {
     String sample_id
     Array[File] reads_fastas
     Int? purge_level
+    String memory_preset = "FAST_MODE"
     Int threads = 48
     Int mem_gb = 192
     String ugc_wgw_container_registry
@@ -476,6 +480,7 @@ task ugc_wgw_pbhifiasm_assemble {
       --num-threads ~{threads} \
       --prefix "~{prefix}" \
       ~{"--purge-level " + purge_level} \
+      --memory-preset ~{memory_preset} \
       --log-level INFO \
       reads.fofn
 
@@ -503,13 +508,140 @@ task ugc_wgw_pbhifiasm_assemble {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:77b35ed8d7b902c5053e6fa0bbafd6126ef2221cd269cb523844fb5abe0edfff"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:9308fbcad3f6ea035e38b543f77e3f3ba8ef50d81bf1bada9f537ba7812b90ba"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
     disks: "local-disk ~{disk_size} HDD"
     preemptible: runtime_attributes.preemptible_tries
     maxRetries: runtime_attributes.max_retries
+    zones: runtime_attributes.zones
+    cpuPlatform: runtime_attributes.cpuPlatform
+  }
+}
+
+task ugc_wgw_pbalign_align_asm {
+  meta {
+    description: "The sample's HiFi reads aligned to its own diploid assembly (hap1 and hap2 concatenated) with pbalign (pblab, preview), in the shape of ugc_wgw_flagger_align's minimap2 alignment, which it replaces when the stage's read aligner is pbalign: primary and supplementary records and the unmapped reads, base qualities, the reads' MM/ML, sorted and indexed. pbalign reads the BAMs as they are (no FASTQ pass) and breaks ties between equal placements by a per-read hash since pblab 20261130b, so the reads of stretches where the two haplotypes are identical spread over both as minimap2's do (HG003, chr20: 8,954 and 8,634 MAPQ-0 primary records, minimap2 8,922 and 8,704; before that release 17,361 and 204). It writes no MD, cs or de tag, and secphase's correct_bam, the next task, stops without MD or cs and dies without de: so MD is added with samtools calmd and de (minimap2's gap-compressed per-base divergence: mismatches plus gap openings over matches plus mismatches plus gap openings) is computed from the =/X CIGAR, which reproduces minimap2's own values. HMM-Flagger on the result gives minimap2's picture (98.62% of the assembly haploid against 98.63%). The two passes take longer than the alignment (chr20: pbalign 10 s, calmd 33 s, de 71 s)."
+    outputs: {
+      bam: {
+        description: "<sample_id>.asm.reads.bam: reads aligned to hap1+hap2 with pbalign, primary and supplementary alignments, with base qualities, MM/ML, and MD and de added"
+      },
+      bam_index: {
+        description: "BAM index"
+      },
+      dip_fasta: {
+        description: "<sample_id>.asm.dip.fasta.gz: hap1 and hap2 concatenated (the gzip concatenation of the two bgzipped FASTAs)"
+      }
+    }
+  }
+
+  parameter_meta {
+    sample_id: {
+      description: "Sample ID; output prefix and the read group's sample"
+    }
+    reads_bams: {
+      description: "The sample's HiFi read BAMs (unaligned, or aligned: pbalign takes each read once from its primary record)"
+    }
+    hap_fastas: {
+      description: "The two haplotype FASTAs (bgzipped)"
+    }
+    threads: {
+      description: "Threads (pbalign, samtools calmd)"
+    }
+    mem_gb: {
+      description: "Memory (GB); pbalign gets 4 GB less as its budget. PacBio's figures for a human diploid assembly: 27 GiB for the index, 60 to 94 GiB for the sorted alignment at 256 threads"
+    }
+    ugc_wgw_container_registry: {
+      description: "Registry holding the ugc-built images (pblab)"
+    }
+    runtime_attributes: {
+      description: "Runtime attribute structure"
+    }
+  }
+
+  input {
+    String sample_id
+    Array[File] reads_bams
+    Array[File] hap_fastas
+    Int threads = 32
+    Int mem_gb = 64
+    String ugc_wgw_container_registry
+    RuntimeAttributes runtime_attributes
+  }
+
+  String out_prefix = "~{sample_id}.asm.reads"
+  # the aligned BAM twice (pbalign's, then ours), the uncompressed diploid FASTA and its index
+  Int disk_size = ceil(size(reads_bams, "GB") * 3 + size(hap_fastas, "GB") * 12 + 50)
+
+  command <<<
+    set -euo pipefail
+    pbalign --version | head -1 >&2
+    samtools --version | head -1 >&2
+
+    cat ~{sep=" " hap_fastas} > "~{sample_id}.asm.dip.fasta.gz"
+    gzip -dc "~{sample_id}.asm.dip.fasta.gz" > dip.fa
+    samtools faidx dip.fa
+
+    # the fofn is recognised by its extension
+    cp "~{write_lines(reads_bams)}" reads.fofn
+    pbalign index --num-threads ~{threads} --log-level INFO dip.fa dip.pai
+    pbalign align \
+      --num-threads ~{threads} \
+      --max-memory ~{if mem_gb > 12 then mem_gb - 4 else mem_gb}G \
+      --preset HIFI \
+      --sample "~{sample_id}" \
+      --sort \
+      --unmapped \
+      --log-level INFO \
+      dip.pai reads.fofn pbalign.bam
+    rm dip.pai
+
+    # minimap2's de from the =/X CIGAR; a record without a CIGAR (an unmapped read) passes as it is
+    cat > add_de.awk <<'AWK'
+    BEGIN { FS = OFS = "\t" }
+    /^@/ { print; next }
+    $6 == "*" { print; next }
+    {
+      c = $6; m = 0; x = 0; g = 0
+      while (match(c, /^[0-9]+[MIDNSHP=X]/)) {
+        n = substr(c, 1, RLENGTH - 1) + 0; op = substr(c, RLENGTH, 1)
+        if (op == "=" || op == "M") m += n; else if (op == "X") x += n; else if (op == "I" || op == "D") g++
+        c = substr(c, RLENGTH + 1)
+      }
+      printf "%s\tde:f:%.4f\n", $0, (m + x + g) ? (x + g) / (m + x + g) : 0
+    }
+    AWK
+    # no secondary records (as the minimap2 task); only the tags the minimap2 alignment carries from the reads, with
+    # pbalign's own NM, AS, SA and RG: an aligned input's HP, PS and kinetics do not travel. Then MD, then de.
+    samtools view --threads 4 -u -F 0x100 --keep-tag MM,ML,rq,np,NM,AS,SA,RG pbalign.bam \
+    | samtools calmd --threads ~{threads} -u - dip.fa 2> calmd.log \
+    | samtools view -h - \
+    | awk -f add_de.awk \
+    | samtools view --threads 4 --bam --write-index --output "~{out_prefix}.bam##idx##~{out_prefix}.bam.bai" -
+    tail -n 3 calmd.log >&2 || true
+    rm pbalign.bam pbalign.bam.bai dip.fa dip.fa.fai
+    samtools quickcheck "~{out_prefix}.bam"
+    # every mapped record carries both tags the next task reads
+    samtools head --headers 0 --records 2000 "~{out_prefix}.bam" | awk -F'\t' '$6 != "*" { n++; md = 0; de = 0; for (i = 12; i <= NF; i++) { if ($i ~ /^MD:Z:/) md = 1; if ($i ~ /^de:f:/) de = 1 } if (!md || !de) bad++ }
+      END { if (n == 0 || bad) { print "MD or de missing in " bad + 0 " of the first " n + 0 " mapped records" > "/dev/stderr"; exit 1 } }'
+  >>>
+
+  output {
+    File bam = "~{out_prefix}.bam"
+    File bam_index = "~{out_prefix}.bam.bai"
+    File dip_fasta = "~{sample_id}.asm.dip.fasta.gz"
+  }
+
+  runtime {
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:9308fbcad3f6ea035e38b543f77e3f3ba8ef50d81bf1bada9f537ba7812b90ba"
+    cpu: threads
+    memory: "~{mem_gb} GiB"
+    disk: "~{disk_size} GB"
+    disks: "local-disk ~{disk_size} HDD"
+    preemptible: runtime_attributes.preemptible_tries
+    maxRetries: runtime_attributes.max_retries
+    awsBatchRetryAttempts: runtime_attributes.max_retries  # !UnknownRuntimeKey
     zones: runtime_attributes.zones
     cpuPlatform: runtime_attributes.cpuPlatform
   }

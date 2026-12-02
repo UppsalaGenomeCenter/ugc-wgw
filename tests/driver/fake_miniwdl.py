@@ -235,7 +235,8 @@ def make_outputs(stage: str, inputs: dict[str, object], run_dir: pathlib.Path,
         f("asm_cpg_pileup_bed", f"{sid}.asm.reads.5mC.bed.gz")
         files["asm_cpg_pileup_summary"] = f"{sid}.asm.reads.summary.json"
         strings["asm_cpg_sites"] = "55000000"
-        strings.update({"trio": trio, "haplotype_labels": ["pat", "mat"] if trio else haps, "assembler_used": str(v.get("assembler") or "hifiasm")})
+        strings.update({"trio": trio, "haplotype_labels": ["pat", "mat"] if trio else haps, "assembler_used": str(v.get("assembler") or "hifiasm"),
+                        "read_aligner_used": str(v.get("read_aligner") or "minimap2")})
         if trio:
             files["trio_eval"] = [f"{sid}.asm.{h}.trioeval.txt" for h in ("pat", "mat")]
             strings.update({"hap1_parent": v.get("father_id"), "hap2_parent": v.get("mother_id")})

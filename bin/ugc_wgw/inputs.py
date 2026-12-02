@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import GPU_MODES, Config
+from .config import GPU_MODES, Config, check_assembly_aligner
 from .db import DB, Cohort, RunRecord, SampleRecord
 from .log import LOGGER
 from .outputs import MissingOutputError, Outputs
@@ -772,6 +772,10 @@ def build_assembly(ctx: BuildContext) -> dict[str, object]:
     assembler = str(ctx.ov("assembly", "assembler", ctx.cfg.assembler))
     if assembler != "hifiasm":
         doc["assembler"] = assembler
+    # likewise the aligner of the reads to the sample's own assembly (the workflow's read_aligner)
+    read_aligner = str(ctx.ov("assembly", "read_aligner", ctx.cfg.assembly_aligner))
+    if read_aligner != "minimap2":
+        doc["read_aligner"] = check_assembly_aligner(read_aligner)
     if ctx.cfg.assembly_use_parents:
         parents = _trio_parents(ctx, rec)
         if parents is not None:

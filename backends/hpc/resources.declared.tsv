@@ -92,6 +92,7 @@ ugc_wgw_pangenome_names	1	2G	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/
 ugc_wgw_pangenome_vcf_post	4	8G	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/vcf_post.wdl:7	cpu from input default; memory from input default; command uses threads
 ugc_wgw_pav	8	40G	-	-	-	assembly_call	workflows/ugc_wgw/assembly/pav.wdl:7	cpu from workflow input default; cpu input: pav_threads; memory from workflow input default; memory input: pav_mem_gb; command uses threads
 ugc_wgw_pbalign_align	24	96G	-	-	-	singleton,upstream	workflows/ugc_wgw/pblab/pblab.wdl:9	cpu from input default; memory from input default; command uses threads; command uses mem
+ugc_wgw_pbalign_align_asm	32	64G	-	-	-	assembly	workflows/ugc_wgw/pblab/pblab.wdl:523	cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads; command uses mem
 ugc_wgw_pbdv_call_cpu	32	64G	-	-	-	singleton,upstream	workflows/ugc_wgw/pblab/pblab.wdl:286	cpu from input default; memory from input default; command uses threads
 ugc_wgw_pbdv_call_gpu	16	64G	-	-	-	singleton,upstream	workflows/ugc_wgw/pblab/pblab.wdl:158	cpu from input default; memory from input default; command uses threads; gpu
 ugc_wgw_pbhifiasm_assemble	48	288G	-	-	-	assembly	workflows/ugc_wgw/pblab/pblab.wdl:407	cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads

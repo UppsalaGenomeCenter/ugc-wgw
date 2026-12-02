@@ -107,7 +107,7 @@ contig with its length, GC, N bases and runs, telomeric bases at each end
 
 | Driver fills | You may override |
 |---|---|
-| `sample_id`, `hifi_reads`; in trio mode `father_id`, `mother_id`, `father_hifi_reads`, `mother_hifi_reads` | `assembler` (`hifiasm`), `hifiasm_telomere_motif` (`CCCTAA`; empty = off), `hifiasm_extra_params`, `hifiasm_threads` (48), `hifiasm_mem_gb` (288), `yak_threads` (24), `yak_mem_gb`, `yak_params`, `hifiasm_trio_params`, `trio_low_depth_gb` (90), `keep_read_alignment` (false: the reads-to-assembly BAM is tens of GB per sample), `flagger_align_threads` (32), `flagger_align_mem_gb` (64), `flagger_threads` (16), `flagger_mem_gb` (32), `trioeval_c`, `trioeval_d` (the binning's) |
+| `sample_id`, `hifi_reads`; in trio mode `father_id`, `mother_id`, `father_hifi_reads`, `mother_hifi_reads` | `assembler` (`hifiasm`), `read_aligner` (`minimap2`; from the project's `assembly_aligner`), `pbhifiasm_memory_preset` (`FAST_MODE`), `hifiasm_telomere_motif` (`CCCTAA`; empty = off), `hifiasm_extra_params`, `hifiasm_threads` (48), `hifiasm_mem_gb` (288), `yak_threads` (24), `yak_mem_gb`, `yak_params`, `hifiasm_trio_params`, `trio_low_depth_gb` (90), `keep_read_alignment` (false: the reads-to-assembly BAM is tens of GB per sample), `flagger_align_threads` (32), `flagger_align_mem_gb` (64), `flagger_threads` (16), `flagger_mem_gb` (32), `trioeval_c`, `trioeval_d` (the binning's) |
 
 Resources: hifiasm 48 CPUs and 288 GB for up to a day at 30x (about 135 GB
 observed); yak 24 CPUs and 70 or 50 GB per parent; the Flagger alignment
@@ -118,10 +118,27 @@ call cache re-uses them for siblings. The read alignment is an output
 since 0.21.0; `keep_read_alignment = false` under `stage_inputs.assembly`
 turns it back into an intermediate. Measured on chr20: 1.3 GB for 1.5 GB
 of read BAM, so plan for about the size of the read BAMs again per sample.
-The aligner of this step is minimap2 and stays so: pblab's aligner
-(pbweave, then pbalign) was tried twice and puts every read of a stretch
-where the haplotypes are identical on the first haplotype, which distorts
-both Flagger and the pileup (chapter 15).
+
+**The aligner of this step is a project choice too.** It is minimap2
+unless the project says `"assembly_aligner": "pbalign"` (`ugc-wgw init
+--assembly-aligner pbalign`; chapter 05), which puts pblab's aligner in
+its place (`ugc_wgw_pbalign_align_asm`). pbalign reads the BAMs as they
+are and is done in minutes; the same three things read its alignment.
+Two points to know:
+
+- Before pblab 20261130b it put every read of a stretch where the
+  haplotypes are identical on the first haplotype, which distorted both
+  Flagger and the pileup, and this stage refused it. That is fixed
+  upstream: on HG003's chr20 the reads without a unique place split
+  8,954 to 8,634 (minimap2: 8,922 to 8,704; before: 17,361 to 204), and
+  Flagger calls 98.62 % of the assembly haploid on pbalign's alignment
+  and 98.63 % on minimap2's.
+- pbalign writes no `MD`, `cs` or `de` tag, and the filter before Flagger
+  stops without the first two and crashes without the third. The task
+  adds `MD` with `samtools calmd` and computes `de` from the CIGAR as
+  minimap2 defines it. On chr20 the alignment took 10 s and the two
+  passes 33 and 71 s, so most of the task's time is the tags, until
+  pbalign writes them itself.
 
 **The assembler is a project choice.** `assembler` is `hifiasm` unless
 the project says `pbhifiasm` (`ugc-wgw init --assembler pbhifiasm`, the
@@ -132,7 +149,12 @@ unchanged; `hifiasm_threads` and `hifiasm_mem_gb` are its request too,
 the telomere motif and the extra parameters do not apply to it. It has no
 trio binning: a sample with both parents' reads is refused with it. On
 the chr20 reads of the smoke its contigs were the same sequences as
-hifiasm 0.25.0's in a third of the time (chapter 15).
+hifiasm 0.25.0's in a third of the time, and pblab 20261201b gives the
+same contigs three times faster again than the release before it
+(chapter 15). `pbhifiasm_memory_preset` under `stage_inputs.assembly`
+(`FAST_MODE`, `LOW_MEMORY`, `ULTRA_LOW_MEMORY`) trades time for memory
+without changing the contigs: on those reads 22.6 GB and 2 min 12 s
+against 10.0 GB and 2 min 55 s.
 
 **The hifiasm command is frozen.** miniwdl keys its call cache on a task's
 command and inputs, so anything that changes the hifiasm command line (the

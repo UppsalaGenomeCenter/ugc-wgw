@@ -28,6 +28,7 @@ when stderr is a terminal and `NO_COLOR` is unset. The file log
 | `--deepvariant cpu\|gpu\|parabricks\|pbdv\|pbdv-cpu` | `cpu` | Small-variant caller of `singleton`/`upstream`; `pbdv` and `pbdv-cpu` are pblab's preview caller on one GPU or on CPUs (chapters 05, 12). |
 | `--aligner pbmm2\|pbalign` | `pbmm2` | Aligner of the HiFi reads; `pbalign` is pblab's preview aligner, `pbweave` its earlier name and read as the same (chapters 05, 12). |
 | `--assembler hifiasm\|pbhifiasm` | `hifiasm` | Assembler of the `assembly` stage; `pbhifiasm` is pblab's preview reimplementation of hifiasm, for HiFi-only samples (chapter 05). |
+| `--assembly-aligner minimap2\|pbalign` | `minimap2` | Aligner of the reads to the sample's own assembly in the `assembly` stage; `pbalign` is pblab's (preview; chapter 05). |
 | `--gpu-type TYPE` | empty | SLURM gres type of the GPU tasks; empty = any GPU. |
 | `--parabricks-gpus N` | `4` | GPUs per Parabricks task; even. |
 
@@ -307,6 +308,7 @@ SIGINT or SIGTERM.
 | `deepvariant` | `"cpu"` | `cpu`, `gpu`, `parabricks`, `pbdv` or `pbdv-cpu`: the small-variant caller of `singleton` and `upstream` (chapter 12). |
 | `aligner` | `"pbmm2"` | `pbmm2` or `pbalign` (pblab, preview; `pbweave` is read as `pbalign`): the aligner of the HiFi reads in `singleton` and `upstream`. |
 | `assembler` | `"hifiasm"` | `hifiasm` or `pbhifiasm` (pblab, preview; no trio binning): the assembler of the `assembly` stage. |
+| `assembly_aligner` | `"minimap2"` | `minimap2` or `pbalign` (pblab, preview): the aligner of the reads to the sample's own assembly in the `assembly` stage. |
 | `gpu_type` | `""` | SLURM gres type behind `--gres gpu:<type>:N`; empty = `gpu:N`, any GPU of the partition. Passed to the plugin per run (`MINIWDL__UGC_WGW__GPU_TYPE`), not a workflow input, so changing it keeps the call cache (chapter 12). |
 | `parabricks_gpus` | `4` | GPUs per Parabricks task; even (partition mode). |
 | `prices` | `{}` | Unit prices for `usage` and `report` cost figures, e.g. `{"cpu_hour": 0.04, "gpu_hour": 2.5, "currency": "EUR"}` (chapter 07). |

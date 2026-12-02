@@ -273,6 +273,30 @@ that never chose them are not touched.
   initialised with the `pblab` profile before 0.27.0 does not have the
   key; the profile sets it only at `init`.
 
+## pblab 20261201b and the assembly stage's aligner (0.29.0)
+
+Projects that never chose pblab's tools are not touched: no default
+changed, and their results replay.
+
+- A project that did choose them gets PacBio's release 20261201b: a new
+  image, so a sample submitted again is computed anew from the pblab
+  step on, and a cohort holding members of both builds shows
+  `mixed_tools`. Results made with the earlier build stay valid and are
+  read with `--any-version`.
+- What the new build changes in results: pbalign now spreads the reads
+  that fit two places equally (chapter 15); on GRCh38 that moved one
+  read in four hundred on chr20. pbhifiasm's contigs and pbdv's calls
+  are the same by PacBio's account, and the contigs were the same in
+  our test.
+- New and optional: `"assembly_aligner": "pbalign"` in `config.json`
+  (`ugc-wgw init --assembly-aligner pbalign`) puts pbalign in the place
+  of minimap2 for the reads on the sample's own assembly. The `pblab`
+  profile does not set it. A sample whose assembly exists gets a new
+  read alignment, Flagger and pileup when it is submitted again with
+  the key; the contigs replay.
+- New stage input `pbhifiasm_memory_preset` for `assembly`
+  (`LOW_MEMORY` halves pbhifiasm's memory at some cost in time).
+
 ## The full graph (0.28.0)
 
 Nothing to do for an existing project: the graph the stage delivers is

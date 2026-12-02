@@ -221,6 +221,15 @@ the first 20 against the construct of all; chapter 15 has the table):
 - **It is three times faster**: six hours for the chromosome against
   nineteen, the construct an hour and a half against ten.
 
+With a larger construct the cost shrinks. A cohort of 200 built from its
+first 100 members describes 5 % fewer SV bases in the satellite-rich
+stretches (18 % with 20 of 100) and under 1 % fewer elsewhere, 397 of
+the 420 alleles of 10 kb or more have a counterpart, and the call rate
+is that of the graph built from everyone. The construct is then half the
+work, and stays the same eleven hours however many members are added
+after it. Whether the loss follows the share of members in the construct
+or their number, these two tests cannot say.
+
 The dev machine's four chr20 assemblies said the same in small (two of
 them in the construct: 99.1 % of a left-out member's alleles of 50 bp or
 more found again away from the two stretches, 86 to 90 % inside them).

@@ -5,6 +5,56 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 0.29.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`, as 0.28.0. One image changed:
+`pblab` is PacBio's pblab release 20261201b.
+
+**The optional pblab tools follow PacBio's release 20261201b, and
+pbalign can now also align the reads to the sample's own assembly.**
+Projects that never chose pblab's tools are not affected: no default
+changed and their results replay.
+
+- pbalign no longer sends every read that fits two sequences equally to
+  the first one (fixed upstream in 20261130b after our report). On a
+  diploid assembly the reads of stretches the haplotypes share now
+  spread over both, as minimap2's do.
+- New and optional: `assembly_aligner: pbalign` (`ugc-wgw init
+  --assembly-aligner pbalign`, or the key in `config.json`) puts pbalign
+  in the place of minimap2 in the `assembly` stage. On four chr20
+  genomes HMM-Flagger's haploid share is within 0.1 percentage point of
+  the minimap2 route's, the 5mC pileup finds the same sites, and the
+  alignment task takes 41 s for 6 min 49 s. The `pblab` profile does
+  not set it.
+- pbhifiasm gives the same contigs as the release before it, faster;
+  `pbhifiasm_memory_preset` (stage input of `assembly`) exposes its new
+  low-memory modes.
+- A project that uses the pblab tools computes a re-submitted sample
+  anew from the pblab step on (a new image); a cohort that holds members
+  of both builds shows `mixed_tools`.
+
+pblab's authors describe it as early access: a research project, not a
+supported PacBio product, still changing from release to release. The
+defaults of this pipeline remain pbmm2, DeepVariant, hifiasm and
+minimap2.
+
+### Details
+
+- pbalign writes no `MD`, `cs` or `de` tag. secphase's `correct_bam`,
+  the read filter before HMM-Flagger, stops without `MD` or `cs` and
+  crashes without `de`; `ugc_wgw_pbalign_align_asm` adds `MD` with
+  `samtools calmd` and computes `de` from the CIGAR as minimap2 defines
+  it. The two passes take longer than the alignment.
+- Evaluated with pblab 20261201b on chr20 of the GIAB trio: pbalign with
+  pbdv scores as before against GIAB v5.0q (SNV F1 0.9984, indel 0.9502)
+  and agrees with the default route as before (99.0 to 99.2 % of small
+  variants shared inside the benchmark regions, 52 to 55 % outside
+  them); pbhifiasm's contigs are hifiasm's for two members and one
+  contig apart for the third. Guide chapter 15 has the tables.
+- `tests/smoke/run.sh eval pbalign-asm`; `run.sh init
+  --assembly-aligner`.
+
 ## 0.28.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

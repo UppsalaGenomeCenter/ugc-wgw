@@ -1070,7 +1070,7 @@ class SummaryEndToEnd(unittest.TestCase):
                                                                       "father_hifi_reads": ["/f"], "mother_hifi_reads": ["/m"]}, mode="assembly")
             seed_success(self.cfg, db, "assembly_call", "sample", "S1", {"sample_id": "S1", "hap_fastas": ["/a", "/b"], "haplotype_labels": ["pat", "mat"], "trio": True,
                                                                            "flagger_bed": "/f.bed", "read_small_variant_vcf": "/r.vcf.gz"}, mode="assembly")
-            seed_success(self.cfg, db, "assembly", "sample", "S2", {"sample_id": "S2", "hifi_reads": ["/dev/null"]}, mode="assembly")
+            seed_success(self.cfg, db, "assembly", "sample", "S2", {"sample_id": "S2", "hifi_reads": ["/dev/null"], "read_aligner": "pbalign"}, mode="assembly")
         finally:
             db.close()
         out = self.tmp / "asm"
@@ -1098,6 +1098,10 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertIn("assembly", d2["runs"])
         self.assertNotIn("assembly_call", d2["runs"])
         self.assertEqual(d2["assembly"]["flagger"]["hap_pct"], 95.99)
+        # 0.29.0: the aligner that put the reads on the assembly is recorded, and named on the page when it is pblab's
+        self.assertEqual((d1["assembly"]["read_aligner"], d2["assembly"]["read_aligner"]), ("minimap2", "pbalign"))
+        self.assertIn("put on the assembly with pbalign", self.check_html(out / "S2.summary.html"))
+        self.assertNotIn("put on the assembly with pbalign", self.check_html(out / "S1.summary.html"))
         self.assertIsNone(d2["assembly"]["reliable"])
         # 0.21.0: hifiasm's primary contigs (HiFi-only runs), the kept alignment and the pileup on the own assembly
         self.assertNotIn("primary", d1["assembly"])                                  # trio-binned: hifiasm writes none

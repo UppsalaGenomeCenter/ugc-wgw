@@ -38,12 +38,15 @@
 #                                              same data: pblab (pbalign + pbdv on
 #                                              a GPU), pblab-cpu, pbdv, pbdv-cpu, pbalign; pbhifiasm (the assembly stage of
 #                                              every member with pblab's assembler: contigs, QC columns and resources beside
-#                                              the production assemblies). For the read tools: its standalone phase and
+#                                              the production assemblies); pbalign-asm (the assembly stage with pbalign
+#                                              putting the reads on the sample's own assembly: Flagger's fractions, the
+#                                              pileup's sites and the alignment tasks' resources beside production's).
+#                                              For the read tools: its standalone phase and
 #                                              validate, then per member against the production project: truvari bench of
 #                                              the phased SV VCFs, the PASS small variants and TRGT allele lengths shared
 #                                              and not, the per-sample digests side by side (compare_runs.py) and the
 #                                              changed tasks' resources (ugc-wgw usage); "compare" repeats the comparison
-#                                              alone on the finished runs; init accepts --profile NAME, --aligner and --assembler too
+#                                              alone on the finished runs; init accepts --profile NAME, --aligner, --assembler and --assembly-aligner too
 #
 # Environment:
 #   UGC_WGW_SMOKE_DIR   root with data/ and references/ from prepare.sh (default: $HOME/ugc-smoke);
@@ -113,7 +116,7 @@ gpu_flavour() { case "$1" in gpu|parabricks|pbdv) return 0 ;; *) return 1 ;; esa
 # ---- init --------------------------------------------------------------------
 cmd_init() {
   local install="" code="$repo" miniwdl="$repo/.venv/bin/miniwdl" cfg="" sif="$repo/bundle/out/sif-cache" inflight="" force=0
-  local deepvariant=cpu gpu_type="" parabricks_gpus="" hifiasm_threads="" profile="" aligner="" assembler=""
+  local deepvariant=cpu gpu_type="" parabricks_gpus="" hifiasm_threads="" profile="" aligner="" assembler="" assembly_aligner=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --install) install="$2"; shift 2 ;;
@@ -125,6 +128,7 @@ cmd_init() {
       --deepvariant) deepvariant="$2"; shift 2 ;;
       --aligner) aligner="$2"; shift 2 ;;
       --assembler) assembler="$2"; shift 2 ;;
+      --assembly-aligner) assembly_aligner="$2"; shift 2 ;;
       --gpu-type) gpu_type="$2"; shift 2 ;;
       --parabricks-gpus) parabricks_gpus="$2"; shift 2 ;;
       --hifiasm-threads) hifiasm_threads="$2"; shift 2 ;;
@@ -187,6 +191,7 @@ cmd_init() {
   [ -z "$profile" ] || gpu_args+=(--profile "$profile")
   [ -z "$aligner" ] || gpu_args+=(--aligner "$aligner")
   [ -z "$assembler" ] || gpu_args+=(--assembler "$assembler")
+  [ -z "$assembly_aligner" ] || gpu_args+=(--assembly-aligner "$assembly_aligner")
   if gpu_flavour "$deepvariant" && ! grep -q -- '--nv' "$cfg"; then
     log "warning: $cfg has no --nv in [singularity] run_options; the GPU tasks will not see a device (site.cfg SINGULARITY_NV=1)"
   fi
@@ -739,6 +744,7 @@ eval_init_args() {
     pbdv-cpu) echo "--deepvariant pbdv-cpu" ;;
     pbalign) echo "--aligner pbalign" ;;                         # the aligner alone, DeepVariant on its BAM
     pbhifiasm) echo "--assembler pbhifiasm" ;;                   # the assembler: the assembly stage of every member
+    pbalign-asm) echo "--assembly-aligner pbalign" ;;            # the reads on the sample's own assembly: the same stage, contigs replayed
     *) return 1 ;;
   esac
 }
@@ -746,7 +752,7 @@ eval_tasks() { echo "pbmm2|pbalign|pbweave|deepvariant|pbdv|pbsamoa_merge|hifias
 
 cmd_eval() {  # cmd_eval <name> [compare]: a second project with the evaluation's tools, its standalone phase, validate, then the comparison; "compare" = the comparison alone, on finished runs
   local what=${1:-} step=${2:-} init_args
-  init_args=$(eval_init_args "$what") || die "eval: the known evaluations: pblab pblab-cpu pbdv pbdv-cpu pbalign pbhifiasm"
+  init_args=$(eval_init_args "$what") || die "eval: the known evaluations: pblab pblab-cpu pbdv pbdv-cpu pbalign pbhifiasm pbalign-asm"
   [ -z "$step" ] || [ "$step" = compare ] || die "eval: the second word is 'compare' or nothing"
   [ -z "$variant" ] || die "eval: run it without UGC_WGW_SMOKE_VARIANT (it sets the variant itself)"
   set_ugc   # the production project is the base of the comparison
@@ -754,7 +760,7 @@ cmd_eval() {  # cmd_eval <name> [compare]: a second project with the evaluation'
     log "eval $what: project-$what (init $init_args; the same data, references, cache and SIFs), then the comparison with $project"
     # shellcheck disable=SC2086  # the options are words
     UGC_WGW_SMOKE_VARIANT=$what "$0" init --force $init_args
-    if [ "$what" = pbhifiasm ]; then
+    if [ "$what" = pbhifiasm ] || [ "$what" = pbalign-asm ]; then
       # the assembly stage alone, member by member: what the assembler writes decides everything after it
       local m
       for m in $(members); do
@@ -768,7 +774,7 @@ cmd_eval() {  # cmd_eval <name> [compare]: a second project with the evaluation'
     [ -d "$smoke/project-$what/.ugc-wgw" ] || die "eval: no project-$what yet; run 'eval $what' first"
     log "eval $what: the comparison alone (project-$what against $project)"
   fi
-  if [ "$what" = pbhifiasm ]; then
+  if [ "$what" = pbhifiasm ] || [ "$what" = pbalign-asm ]; then
     eval_compare_assembly "$what" "$results" "$smoke/results-$what" "$smoke/project-$what"
   else
     eval_compare "$what" "$results" "$smoke/results-$what" "$smoke/project-$what"
@@ -835,8 +841,9 @@ PY
   python3 - "$out/digests-base" "$out/digests-$what" "$what" "${ids[@]}" > "$out/qc.tsv" <<'PY'
 import json, os, sys
 a_dir, b_dir, what = sys.argv[1:4]
-keys = ("assembler", "assembler_version")
+keys = ("assembler", "assembler_version", "read_aligner")
 summ = ("contigs", "hap_length_min", "hap_length_max", "ng50_min", "flagger_non_hap_pct")
+flag = ("err_pct", "dup_pct", "hap_pct", "col_pct")
 print("member\tmetric\tproduction\t" + what)
 for m in sys.argv[4:]:
     docs = []
@@ -847,12 +854,16 @@ for m in sys.argv[4:]:
         print(f"{m}\t{k}\t{docs[0].get(k)}\t{docs[1].get(k)}")
     for k in summ:
         print(f"{m}\t{k}\t{(docs[0].get('summary') or {}).get(k)}\t{(docs[1].get('summary') or {}).get(k)}")
+    # what the reads on the assembly decide: Flagger's four fractions and the 5mC pileup's sites
+    for k in flag:
+        print(f"{m}\tflagger_{k}\t{(docs[0].get('flagger') or {}).get(k)}\t{(docs[1].get('flagger') or {}).get(k)}")
+    print(f"{m}\tasm_cpg_sites\t{(docs[0].get('read_alignment') or {}).get('cpg_sites')}\t{(docs[1].get('read_alignment') or {}).get('cpg_sites')}")
 PY
   log "eval: the assembly stage's QC, production against $what ($out/qc.tsv):"
   column -t -s "$(printf '\t')" "$out/qc.tsv" >&2
-  log "eval: the assemblers' resources (ugc-wgw usage --by task; without sacct the memory is an estimate):"
-  "$code/bin/ugc-wgw" --project "$project" --color never usage --mode assembly --by task --any-version 2>/dev/null | grep -E '^task|hifiasm' >&2 || true
-  "$code/bin/ugc-wgw" --project "$comp_project" --color never usage --mode assembly --by task --any-version 2>/dev/null | grep -E 'hifiasm' >&2 || true
+  log "eval: the changed tasks' resources (ugc-wgw usage --by task; without sacct the memory is an estimate):"
+  "$code/bin/ugc-wgw" --project "$project" --color never usage --mode assembly --by task --any-version 2>/dev/null | grep -E '^task|hifiasm|flagger_align|align_asm' >&2 || true
+  "$code/bin/ugc-wgw" --project "$comp_project" --color never usage --mode assembly --by task --any-version 2>/dev/null | grep -E 'hifiasm|flagger_align|align_asm' >&2 || true
   log "eval $what: tables under $out"
 }
 

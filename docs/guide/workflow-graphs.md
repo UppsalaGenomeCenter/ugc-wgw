@@ -794,7 +794,7 @@ flowchart TD
 
 ## ugc_wgw_assembly
 
-Source `workflows/ugc_wgw_assembly.wdl`, depth 1, Mermaid source 2057 characters.
+Source `workflows/ugc_wgw_assembly.wdl`, depth 1, Mermaid source 2459 characters.
 
 Inlined workflows: none.
 
@@ -835,17 +835,26 @@ flowchart TD
   subgraph s10["scatter gfa in primary_gfas"]
     n13["primary_gfa2fa"]:::o
   end
-  n14["ugc_wgw_flagger_align"]:::o
-  n15["ugc_wgw_flagger_correct_bam"]:::o
-  n16["ugc_wgw_flagger_hmm"]:::o
-  n17["asm_methbat_pileup"]:::u
-  n18["ugc_wgw_assembly_contig_qc"]:::o
-  subgraph s11["if is_trio"]
-    subgraph s12["scatter i in range(length(labels))"]
-      n19["ugc_wgw_yak_trioeval"]:::o
+  subgraph s11["if read_aligner != #quot;minimap2#quot; #38;#38; read_alig…"]
+    n14["fail_read_aligner"]:::o
+  end
+  subgraph s12["if read_aligner == #quot;minimap2#quot;"]
+    n15["ugc_wgw_flagger_align"]:::o
+  end
+  subgraph s13["if read_aligner == #quot;pbalign#quot;"]
+    n16["ugc_wgw_pbalign_align_asm"]:::o
+  end
+  n17(["asm_reads_bam, asm_reads_bam_index, asm_dip_fasta"])
+  n18["ugc_wgw_flagger_correct_bam"]:::o
+  n19["ugc_wgw_flagger_hmm"]:::o
+  n20["asm_methbat_pileup"]:::u
+  n21["ugc_wgw_assembly_contig_qc"]:::o
+  subgraph s14["if is_trio"]
+    subgraph s15["scatter i in range(length(labels))"]
+      n22["ugc_wgw_yak_trioeval"]:::o
     end
   end
-  n20["ugc_wgw_manifest_write"]:::o
+  n23["ugc_wgw_manifest_write"]:::o
   n1 --> n9
   n1 --> n10
   n2 --> n4
@@ -855,28 +864,31 @@ flowchart TD
   n4 --> n5
   n4 --> n6
   n4 --> n10
-  n4 --> n19
+  n4 --> n22
   n5 --> n10
-  n5 --> n19
+  n5 --> n22
   n6 --> n10
-  n6 --> n19
+  n6 --> n22
   n9 --> n11
   n10 --> n11
   n11 -.-> s9
   n11 -.-> s10
-  n12 --> n14
-  n12 --> n18
-  n12 --> n19
-  n14 --> n15
-  n14 --> n16
-  n14 --> n17
-  n15 --> n16
-  n16 --> n18
+  n12 --> n15
+  n12 --> n16
+  n12 --> n21
+  n12 --> n22
+  n15 --> n17
+  n16 --> n17
+  n17 --> n18
+  n17 --> n19
+  n17 --> n20
+  n18 --> n19
+  n19 --> n21
   classDef default fill:none,stroke:#8a8f95
   classDef o fill:#2c6aa0,stroke:#2c6aa0,color:#fff
   classDef u fill:#5d6875,stroke:#5d6875,color:#fff
   classDef b fill:#1f7a70,fill-opacity:0.10,stroke:#1f7a70,stroke-opacity:0.45
-  class s1,s2,s3,s4,s5,s6,s7,s8,s9,s10,s11,s12 b
+  class s1,s2,s3,s4,s5,s6,s7,s8,s9,s10,s11,s12,s13,s14,s15 b
 ```
 
 ## ugc_wgw_assembly_call

@@ -513,7 +513,7 @@ def _assembly_digest(src: Sources, safe) -> dict[str, object]:  # type: ignore[n
     labels = labels or [f"hap{i + 1}" for i in range(len(stats_paths))]
     trio = bool(doc.get(ns + "trio"))
     version_path = src.path("assembler_version")
-    asm = {"trio": trio, "assembler": doc.get(ns + "assembler_used"),
+    asm = {"trio": trio, "assembler": doc.get(ns + "assembler_used"), "read_aligner": doc.get(ns + "read_aligner_used"),
            "assembler_version": (safe("assembler_version", _first_line, version_path) if version_path else None) or None,
            "parents": {"hap1": doc.get(ns + "hap1_parent"), "hap2": doc.get(ns + "hap2_parent")} if trio else None,
            "haplotypes": [], "calls": {}, "karyotype": None, "flagger": None, "reliable": None, "concordance": None,
@@ -1042,6 +1042,7 @@ def _assembly_html(asm: dict[str, object]) -> str:
             + (f" {_esc(str(asm.get('assembler_version')))}" if asm.get("assembler_version") else "") + " assembly"
             + (f"; hap1 follows {_esc(str(parents.get('hap1')))}, hap2 follows {_esc(str(parents.get('mat') or parents.get('hap2')))}" if parents.get("hap1") else "")
             + ("; pbhifiasm is from PacBio's pblab, which PacBio marks Preview; the default assembler is hifiasm" if asm.get("assembler") in PREVIEW_TOOLS else "")
+            + ("; the reads were put on the assembly with pbalign (pblab, Preview) where the default is minimap2" if asm.get("read_aligner") in PREVIEW_TOOLS else "")
             + "</p>")
 
     def st(h: dict[str, object]) -> dict[str, object]:

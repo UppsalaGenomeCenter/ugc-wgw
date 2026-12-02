@@ -3,12 +3,12 @@
 # PACBIO model, CPU or NVIDIA GPU of compute capability 7.5 or newer), pbsamoa, pbhappy, pbtruvari.
 # One release tarball of binaries that need only glibc 2.17+ (pbdv carries its CUDA kernels and both models; on a
 # GPU it needs the host's NVIDIA driver, which Apptainer's --nv provides). The base is upstream's own pb_wdl_base,
-# by digest, for the samtools and bcftools (with plugins) the tasks use beside the tools. The tarball of 20261126b has
+# by digest, for the samtools and bcftools (with plugins) the tasks use beside the tools. The tarball (20261201b) has
 # no LICENSE file: it comes from the repository at the release's tag, by checksum. See containers/README.md and
-# docs/DESIGN.md §17 (pblab 20261021; 20261126b, 2026-11-28), §18 (2026-11-11).
+# docs/DESIGN.md §17 (pblab 20261021; 20261126b, 2026-11-28; 20261201b, 2026-12-02), §18 (2026-11-11).
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS fetch
-ARG PBLAB_VERSION=20261126b
-ARG PBLAB_SHA256=bbd7f9048143f2adea2861e652be9f28d36d1290eff420726532700946d46f8c
+ARG PBLAB_VERSION=20261201b
+ARG PBLAB_SHA256=011814d2e20ae4a1f961db5738bc1a91b706c9d75b5ed950ba86f5b5ef06671d
 ARG PBLAB_LICENSE_SHA256=677c0262a40cef0d95047a1c00e958c752afc8c2cf5180302ae05ded6bc595e9
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
  && rm -rf /var/lib/apt/lists/*
@@ -24,7 +24,7 @@ RUN set -eux; cd /tmp; \
 FROM quay.io/pacbio/pb_wdl_base@sha256:03cb3c01937eccc907f8ad71c87b258581504572205fe3f31a657e318f3564ae
 COPY --from=fetch /opt/pblab/bin/ /usr/local/bin/
 COPY --from=fetch /opt/pblab/LICENSE /usr/share/licenses/pblab/LICENSE
-RUN set -eux; pbalign --version | grep -q 'pbalign 26.3.99 (commit beab3d9)'; \
-    pbhifiasm --version | grep -q 'pbhifiasm 26.3.99 (commit v0.2.1-215-ga0fc035)'; \
-    pbdv --version | grep -q 'pbdv 26.3.99 (commit v26.3.99-somatic.2-1-geb4c1ca)'; \
+RUN set -eux; pbalign --version | grep -q 'pbalign 26.3.99 (commit 901aa3c)'; \
+    pbhifiasm --version | grep -q 'pbhifiasm 26.3.99 (commit v0.2.1-687-ga6e1e49)'; \
+    pbdv --version | grep -q 'pbdv 26.3.99 (commit v26.3.99-somatic.2-6-g24d4f71)'; \
     samtools --version | head -1; bcftools plugin -l | grep -qx setGT

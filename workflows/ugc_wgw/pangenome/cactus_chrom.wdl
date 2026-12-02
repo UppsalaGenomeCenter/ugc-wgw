@@ -58,7 +58,7 @@ task ugc_wgw_cactus_chrom_construct {
       description: "Cores (--maxCores, --mgCores); minigraph's construction keeps one or two busy"
     }
     mem_gb: {
-      description: "Memory (GB, --maxMemory); 3.8 GB measured for 200 chr20 haplotypes"
+      description: "Memory (GB): the task's request, Toil's limit (--maxMemory) and, since 0.29.1, the construction job's own request (--mgMemory) in the place of Cactus's estimate; 3.8 GB measured for 200 chr20 haplotypes"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"
@@ -127,7 +127,10 @@ task ugc_wgw_cactus_chrom_construct {
     fi
     common=(--reference ~{reference} --maxCores ~{cpu} --maxMemory ~{mem_gb}G --workDir "$toil/work")
 
-    cactus-minigraph "$toil/js4" "$construct_chromfile" construct --batch --mgCores ~{cpu} "${common[@]}" --logFile step4.minigraph.log
+    # --mgMemory: Cactus sizes this job from the inputs (60 x the largest FASTA + a quarter of all of them), triples it in
+    # --batch mode after --maxMemory has bounded it, and Toil then refuses a job that asks more than --maxMemory: with 200
+    # haplotypes that is every chromosome longer than about 100 Mb at 32 GB. minigraph itself used 3.4 GB there (chr20)
+    cactus-minigraph "$toil/js4" "$construct_chromfile" construct --batch --mgCores ~{cpu} --mgMemory ~{mem_gb}G "${common[@]}" --logFile step4.minigraph.log
 
     # every genome is mapped to the SV graph, in or out of its construction: the chromfile names the whole seqfile again
     awk -F'\t' -v OFS='\t' -v s="$(cut -f2 chromfile.txt)" '{ $2 = s; print }' construct/chromfile.mg.txt \
@@ -203,7 +206,7 @@ task ugc_wgw_cactus_chrom_map {
       description: "Cores per minigraph mapping of the chromosome's haplotypes (--mapCores): cpu / map_cores mappings run at once. Default 4: a chromosome's mappings are small, and minigraph uses few cores on one of them (chr21 of five samples: 280 minutes of mapping one after another, 73 for the slowest haplotype, 15 % CPU efficiency at 16 cores each)"
     }
     mem_gb: {
-      description: "Memory (GB, --maxMemory); default 16 plus 10 per mapping at once (3 GB measured per mapping, 9 GiB asked by Toil)"
+      description: "Memory (GB) of the task; default 16 plus 10 per mapping at once (3 GB measured per mapping on chr20). Toil's own budget (--maxMemory) is 48 GB per mapping at once since 0.29.1, because Cactus asks 10 GB per mapping on chr20 and 37 GB on chr1 and starts only what fits"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"
@@ -227,6 +230,11 @@ task ugc_wgw_cactus_chrom_map {
 
   String out_prefix = "~{cohort_id}.pangenome.~{ref_name}.~{chromosome}"
   Int mem = select_first([mem_gb, 10 * (cpu / map_cores) + 16])
+  # Toil's budget is not the task's request: Cactus asks 2 x (72 x the haplotype's FASTA + 2 x the SV graph) per mapping,
+  # 10 GB on chr20 and 37 GB on chr1 where minigraph used under 3 GB on chr20, and Toil starts only as many as fit its
+  # budget. With the request as the budget chr1's mappings would run one after another. 48 GB a slot lets cpu / map_cores
+  # of them start on any chromosome (Toil keeps the budget below the node's memory by itself)
+  Int toil_mem = if mem > 48 * (cpu / map_cores) then mem else 48 * (cpu / map_cores)
   Int disk_size = ceil(size(chrom_tars, "GB") * 2 + size(sv_gfa, "GB") * 4 + 50)
 
   command <<<
@@ -246,7 +254,7 @@ task ugc_wgw_cactus_chrom_map {
     cp "~{sv_gfa}" "construct/~{chromosome}.sv.gfa.gz"
     sed "s#@UGC_WGW_WORK@#$PWD#g" "~{chromfile_mg}" > construct/chromfile.mg.txt
     cat construct/chromfile.mg.txt >&2
-    common=(--reference ~{reference} --maxCores ~{cpu} --maxMemory ~{mem}G --workDir "$toil/work")
+    common=(--reference ~{reference} --maxCores ~{cpu} --maxMemory ~{toil_mem}G --workDir "$toil/work")
 
     cactus-graphmap "$toil/js5" construct/chromfile.mg.txt map --batch --mapCores ~{map_cores} "${common[@]}" --logFile step5.graphmap.log
 

@@ -331,6 +331,25 @@ run again alone, with the earlier ones replayed.
 | `ugc_wgw_cactus_chrom_join` | `chrom_cpu` | 16 GB plus `chrom_join_mem_gb_per_gb` (2) per Gb of haplotype sequence, at least 32 | the graph's most complex region (vcfwave) |
 | `ugc_wgw_cactus_chrom_join_full` (with `full_graph`) | `chrom_cpu` | as the join | haplotypes (not measured beyond four genomes) |
 
+Cactus runs each of these steps under Toil, which is given a memory
+limit and refuses or queues a job by Cactus's own estimate of what the
+job needs, not by what it uses. Two of the estimates are far above the
+use, and since 0.29.1 the tasks say so:
+
+- **Construct.** Cactus asks for the minigraph job 60 times the largest
+  FASTA plus a quarter of all of them, and three times that in the mode
+  this stage uses: 21 GB for chr20 with 200 haplotypes, 82 GB for chr1,
+  where minigraph used 3.4 GB on chr20. Above the limit Toil stops the
+  run at once (`InsufficientSystemResources`), which up to 0.29.0 hit
+  every chromosome longer than about 100 Mb in a cohort of 100. The task
+  now passes `construct_mem_gb` as the job's request (`--mgMemory`).
+- **Map.** Cactus asks 10 GB per mapping on chr20 and 37 GB on chr1
+  (minigraph used under 3 GB on chr20), and Toil starts only as many
+  mappings as fit its limit: with the task's request as the limit,
+  chr1's would have run one after another. Toil's limit in this task is
+  now 48 GB per mapping at once, apart from the task's request; Toil
+  keeps it below the node's memory by itself.
+
 The memory of the align task is the largest of three rules:
 `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32) times the
 chromosome's length in 100 Mb, and 32 GB plus `chrom_mem_gb_per_gb` (8

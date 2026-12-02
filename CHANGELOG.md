@@ -5,6 +5,36 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 0.29.1
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`, as 0.29.0; images, reference
+entries and the miniwdl plugin (0.7.0) unchanged.
+
+**Fix: `cohort_pangenome` failed on large chromosomes of a large
+cohort.** The construct task of a chromosome stopped at once with
+`InsufficientSystemResources: The job 'minigraph_construct' ... is
+requesting ... bytes of memory, more than the maximum of 32000000000`.
+Anyone building a graph of whole genomes with about a hundred members
+or more should take this version; graphs of one small chromosome, and
+small cohorts, were not affected.
+
+- Cactus sizes the minigraph construction job from its inputs and
+  triples the figure after bounding it by the limit it was given, and
+  Toil refuses a job that asks more than the limit. With 200 haplotypes
+  that is every chromosome longer than about 100 Mb at the task's
+  32 GB, although minigraph uses a few GB. The task now passes
+  `construct_mem_gb` as the job's own request (`--mgMemory`).
+- The same kind of estimate would have made a large chromosome's
+  mappings to the SV graph run one after another (Cactus asks 37 GB per
+  mapping on chr1 and Toil starts only what fits its limit). The map
+  task now gives Toil 48 GB per mapping at once as its budget; the
+  task's request to the scheduler is unchanged.
+- Present since the chromosome graph became four tasks (0.26.0). The
+  commands of the two tasks changed, so a chromosome's tasks run again
+  for a cohort that is submitted again; the mappings to the reference
+  and the split replay.
+
 ## 0.29.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

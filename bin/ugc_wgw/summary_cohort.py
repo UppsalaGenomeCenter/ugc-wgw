@@ -2010,7 +2010,8 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
 
                 def genome_bp(sid: object, table: dict[str, object]) -> str:
                     safe = str((name_map.get(str(sid)) or {}).get("safe_name") or sid)
-                    vals = [table.get(f"{safe}.{h}") for h in (1, 2)]
+                    # the haplotype's genome name: <safe>.1 as the seqfile has it (Cactus 3), <safe>#1 as Cactus 4 writes it (PanSN)
+                    vals = [table.get(f"{safe}.{h}", table.get(f"{safe}#{h}")) for h in (1, 2)]
                     return " / ".join(sv.fmt_bp(v) for v in vals) if any(v is not None for v in vals) else "–"
 
                 pbody += ("<details><summary>members in the graph VCF</summary>"

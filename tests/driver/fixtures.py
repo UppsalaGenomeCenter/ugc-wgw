@@ -780,16 +780,16 @@ def fixture_bytes(name: str, sid: str, stage: str, inferred_sex: str = "", index
         text = GENOME_BP_HEADER + f"GRCh38#0\t1\t{60_000_000 + index * 1_000_000}\n" + "".join(f"{m}#{h}\t{2 + i}\t{64_000_000 + i * 100_000 - h * 50_000}\n" for i, m in enumerate(ms) for h in (1, 2))
     elif name == "ambiguous_contigs":
         ms = members or []
-        text = AMBIGUOUS_HEADER + "".join(f"{m}.{h}\t{30 + i}\t{3_000_000_000 - i * 1_000_000}\t{18 + i}\t{2_000_000 + i * 500_000}\n"
+        text = AMBIGUOUS_HEADER + "".join(f"{m}#{h}\t{30 + i}\t{3_000_000_000 - i * 1_000_000}\t{18 + i}\t{2_000_000 + i * 500_000}\n"
                                           for i, m in enumerate(ms) for h in (1, 2))
     elif name == "contig_sizes":
         ms = members or []
-        gens = [f"{m}.{h}" for m in ms for h in (1, 2)]
+        gens = [f"{m}#{h}" for m in ms for h in (1, 2)]   # Cactus 4 (0.30.0) spells a haplotype SAMPLE#1; 3.3.0 wrote SAMPLE.1
         text = ("Contig\tGRCh38\t" + "\t".join(gens) + "\t_MINIGRAPH_\tmin\tmax\tavg\n"
                 + "_AMBIGUOUS_\t0\t" + "\t".join(["2000000"] * len(gens)) + "\t0\t0\t2000000\t1000000\n"
                 + "chr20\t64444167\t" + "\t".join(["65000000"] * len(gens)) + "\t64444167\t64444167\t65000000\t64800000\n")
     elif name == "chrom_construct_genomes":
-        text = "".join(f"{m.replace('-', '_').replace('.', '_')}.{h}\n" for m in (members or []) for h in (1, 2))
+        text = "".join(f"{m.replace('-', '_').replace('.', '_')}#{h}\n" for m in (members or []) for h in (1, 2))
     elif name == "name_map":
         ms = members or []
         text = "sample_id\tsafe_name\ttrio\n" + "".join(f"{m}\t{m.replace('-', '_').replace('.', '_')}\tfalse\n" for m in ms)

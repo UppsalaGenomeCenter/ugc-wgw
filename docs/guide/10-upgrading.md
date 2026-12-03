@@ -273,6 +273,26 @@ that never chose them are not touched.
   initialised with the `pblab` profile before 0.27.0 does not have the
   key; the profile sets it only at `init`.
 
+## Cactus 4 (0.30.0): graphs are built anew
+
+The `cohort_pangenome` stage moved from Cactus 3.3.0 to 4.0.0. Nothing
+else changed, and the read-based and assembly stages replay as before.
+
+- **A graph is not continued across the two versions.** Every task of
+  the stage has a new image: a cohort submitted again maps each member
+  to the reference again (about ten core-hours per member on the
+  cluster), splits and builds. Graphs made with 3.3.0 stay valid and
+  readable (`--any-version`); they are a different graph of the same
+  genomes, not an earlier state of the new one.
+- **`cohort_graph_gt`** genotypes whichever graph `graph_gt_cohort`'s
+  newest run made: after a rebuild at 0.30.0 that is the new one, and
+  the stage is run again for it.
+- Haplotype names in the stage's tables are `SAMPLE#1` where they were
+  `SAMPLE.1`; scripts of your own that read `ambiguous_contigs`,
+  `contig_sizes` or `chrom_construct_genomes` need both spellings.
+- A run of the same cohort twice now gives identical files, which makes
+  a comparison between two settings (a subset construct, say) exact.
+
 ## pblab 20261201b and the assembly stage's aligner (0.29.0)
 
 Projects that never chose pblab's tools are not touched: no default

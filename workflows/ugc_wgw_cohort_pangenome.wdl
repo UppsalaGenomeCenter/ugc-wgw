@@ -188,6 +188,9 @@ workflow ugc_wgw_cohort_pangenome {
     full_graph: {
       description: "Also write every chromosome's full graph (GBZ and GFA): the graph before Cactus's clip, which removes haplotype sequence that stays unaligned to the SV graph over 10 kb or more. Every other output (the VCFs, the frequencies, the growth curves, chrom_gbzs and chrom_gfas) is of the clip graph whatever this says. One more task per chromosome, on the align task's cached graph"
     }
+    cons_retain_pages: {
+      description: "cactus-align --consRetainPages for each chromosome's align task: auto (Cactus 4's default: the alignment job keeps freed memory pages when its request has room, which is faster and grows into the request), 0 (never) or 1"
+    }
     construct_cpu: {
       description: "Cores of each chromosome's construct task (minigraph's construction keeps one or two busy)"
     }
@@ -267,6 +270,7 @@ workflow ugc_wgw_cohort_pangenome {
     Int? split_disk_gb
     Int? construct_members
     Boolean full_graph = false
+    String cons_retain_pages = "auto"
     Int construct_cpu = 4
     Int construct_mem_gb = 32
     Int chrom_cpu = 16
@@ -386,6 +390,7 @@ workflow ugc_wgw_cohort_pangenome {
       split_root = ugc_wgw_cactus_split.split_root,
       sv_gfa = ugc_wgw_cactus_chrom_construct.sv_gfa,
       chromfile_mg = ugc_wgw_cactus_chrom_construct.chromfile_mg,
+      sv_train = ugc_wgw_cactus_chrom_construct.sv_train,
       cpu = chrom_cpu,
       map_cores = chrom_map_cores,
       runtime_attributes = default_runtime_attributes
@@ -397,6 +402,7 @@ workflow ugc_wgw_cohort_pangenome {
       chrom_tars = ugc_wgw_cactus_split.chrom_tars,
       split_root = ugc_wgw_cactus_split.split_root,
       map_tar = ugc_wgw_cactus_chrom_map.map_tar,
+      cons_retain_pages = cons_retain_pages,
       cpu = chrom_cpu,
       mem_gb = chrom_mem,
       runtime_attributes = default_runtime_attributes
@@ -439,7 +445,7 @@ workflow ugc_wgw_cohort_pangenome {
     "##ugc_wgw_cohort_pangenome_version=~{ugc_wgw_version}",
     "##ugc_wgw_cohort_pangenome_cohort=~{cohort_id}",
     "##ugc_wgw_cohort_pangenome_construct=minigraph's SV graph built from the first ~{construct_n} of ~{length(sample_ids)} members in cohort order; every member is mapped to it, aligned and joined",
-    "##ugc_wgw_cohort_pangenome_graph=Minigraph-Cactus v3.3.0, per-chromosome construction (--mgSplit) on the decoy-free GRCh38",
+    "##ugc_wgw_cohort_pangenome_graph=Minigraph-Cactus v4.0.0, per-chromosome construction (--mgSplit) on the decoy-free GRCh38",
     "##ugc_wgw_cohort_pangenome_ambiguity=contigs enter a chromosome's graph only when at least 75/50/25 % of their length (below 100 kb, below 1 Mb, from 1 Mb) aligns to one reference contig with a best/second ratio of 2 or more at MAPQ 5 or more (cactus-graphmap-split); other contigs are in no graph",
     "##ugc_wgw_cohort_pangenome_phase=genotypes of trio-binned members are phased (paternal|maternal); the others are unphased: hifiasm's hap1/hap2 are local phase blocks, so the graph's paths of those members are not haplotypes (no LD, imputation or PanGenie-style use without statistical phasing)"
   ]
@@ -543,7 +549,7 @@ workflow ugc_wgw_cohort_pangenome {
     subject_type = "cohort",
     subject_id = cohort_id,
     member_ids = sample_ids,
-    upstream_workflow_name = "Minigraph-Cactus v3.3.0 (cactus-minigraph, cactus-graphmap, cactus-graphmap-split, cactus-align, cactus-graphmap-join)",
+    upstream_workflow_name = "Minigraph-Cactus v4.0.0 (cactus-minigraph, cactus-graphmap, cactus-graphmap-split, cactus-align, cactus-graphmap-join)",
     runtime_attributes = default_runtime_attributes
   }
 

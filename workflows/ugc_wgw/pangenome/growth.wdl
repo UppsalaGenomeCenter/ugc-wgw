@@ -114,7 +114,7 @@ task ugc_wgw_pangenome_growth {
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0 (panacus 0.5.2)
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0 (panacus 0.5.2)
     cpu: threads
     memory: "~{mem} GiB"
     disk: "~{disk_size} GB"

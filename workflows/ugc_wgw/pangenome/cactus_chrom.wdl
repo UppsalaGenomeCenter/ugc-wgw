@@ -1,6 +1,6 @@
 version 1.0
 # ugc-pacbio-wgw — Minigraph-Cactus steps 4-7 for one chromosome, one task each: construct, map, align, join (VCF, vcfwave VCF, GBZ, GFA)
-# origin: none (cactus v3.3.0's own batch commands, doc/pangenome.md "--mgSplit"; verified on the dev machine 2026-10-20; one task per command since 0.26.0)
+# origin: none (cactus v4.0.0's own batch commands, doc/pangenome.md "--mgSplit"; verified on the dev machine 2026-10-20; one task per command since 0.26.0)
 # see docs/DESIGN.md §5, §13; docs/ENTRYPOINTS.md §8.2
 import "../../../vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/structs.wdl"
 
@@ -18,7 +18,16 @@ task ugc_wgw_cactus_chrom_construct {
         description: "<cohort_id>.pangenome.<ref_name>.<chromosome>.sv.gfa.gz: minigraph's SV graph of the chromosome"
       },
       chromfile_mg: {
-        description: "The chromfile for the map step (chromosome, seqfile of every genome, SV graph), this task's directory replaced by @UGC_WGW_WORK@"
+        description: "The chromfile for the map step (chromosome, seqfile of every genome, SV graph, and since Cactus 4 the trained scoring model), this task's directory replaced by @UGC_WGW_WORK@"
+      },
+      sv_train: {
+        description: "<...>.sv.train: the scoring model Cactus 4 trains on the chromosome's construct (cPecan's pair HMM), which the map and align steps read; empty when none was written"
+      },
+      sv_unzipped: {
+        description: "<...>.sv.unzipped.gfa.gz: the SV graph as minigraph built it, before rgfa-zip merged the alleles that copy the reference they bypass (Cactus 4, zipAlleles)"
+      },
+      sv_zip_table: {
+        description: "<...>.sv.zip.tsv: rgfa-zip's table of the sites it looked at"
       },
       construct_list: {
         description: "<cohort_id>.pangenome.<ref_name>.<chromosome>.construct_genomes.txt: the genomes (haplotypes) whose sequence built the SV graph, one per line"
@@ -111,7 +120,8 @@ task ugc_wgw_cactus_chrom_construct {
     n_all=$(wc -l < "~{out_prefix}.construct_genomes.txt")
     if [ -s "$names" ]; then
       subset="split/seqfiles/~{chromosome}.construct.seqfile"
-      awk -F'\t' -v ref="~{reference}" -v names="$names" 'BEGIN { while ((getline l < names) > 0) keep[l] }
+      # a named genome is <safe>.1 in our list; the chromosome's seqfile may spell it <safe>#1 (Cactus 4, PanSN): both are kept
+      awk -F'\t' -v ref="~{reference}" -v names="$names" 'BEGIN { while ((getline l < names) > 0) { keep[l]; h = l; if (sub(/\.[0-9]+$/, "", h)) keep[h "#" substr(l, length(h) + 2)] } }
         $0 ~ /^\(/ { next }
         NF < 2 || $1 == ref || $1 == "_MINIGRAPH_" || ($1 in keep)' "$seqfile" > "$subset"
       n_in=$(genome_lines "$subset" | wc -l)
@@ -133,9 +143,15 @@ task ugc_wgw_cactus_chrom_construct {
     cactus-minigraph "$toil/js4" "$construct_chromfile" construct --batch --mgCores ~{cpu} --mgMemory ~{mem_gb}G "${common[@]}" --logFile step4.minigraph.log
 
     # every genome is mapped to the SV graph, in or out of its construction: the chromfile names the whole seqfile again
+    # (Cactus 4: a fourth column names the scoring model trained on this chromosome, construct/<chromosome>.sv.train)
     awk -F'\t' -v OFS='\t' -v s="$(cut -f2 chromfile.txt)" '{ $2 = s; print }' construct/chromfile.mg.txt \
       | sed "s#$PWD#@UGC_WGW_WORK@#g" > "~{out_prefix}.chromfile.mg.txt"
     mv "construct/~{chromosome}.sv.gfa.gz" "~{out_prefix}.sv.gfa.gz"
+    # Cactus 4 writes beside the graph: the model, the graph as minigraph built it (before rgfa-zip merged the alleles
+    # that copy the reference) and the table of what was merged
+    for ext in sv.train sv.unzipped.gfa.gz sv.zip.tsv; do
+      if [ -e "construct/~{chromosome}.${ext}" ]; then mv "construct/~{chromosome}.${ext}" "~{out_prefix}.${ext}"; fi
+    done
     cat "~{out_prefix}.chromfile.mg.txt" >&2
     rm -rf "$toil" split construct
   >>>
@@ -144,11 +160,14 @@ task ugc_wgw_cactus_chrom_construct {
     File sv_gfa = "~{out_prefix}.sv.gfa.gz"
     File chromfile_mg = "~{out_prefix}.chromfile.mg.txt"
     File construct_list = "~{out_prefix}.construct_genomes.txt"
+    Array[File] sv_train = glob("~{out_prefix}.sv.train")
+    Array[File] sv_unzipped = glob("~{out_prefix}.sv.unzipped.gfa.gz")
+    Array[File] sv_zip_table = glob("~{out_prefix}.sv.zip.tsv")
     File log = "step4.minigraph.log"
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0
     cpu: cpu
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -196,6 +215,9 @@ task ugc_wgw_cactus_chrom_map {
     chromfile_mg: {
       description: "The construct step's chromfile"
     }
+    sv_train: {
+      description: "The construct step's scoring model (Cactus 4), none or one file; it is placed where the chromfile names it and travels on in the map tar"
+    }
     reference: {
       description: "The reference genome's name in the graph"
     }
@@ -221,6 +243,7 @@ task ugc_wgw_cactus_chrom_map {
     String split_root
     File sv_gfa
     File chromfile_mg
+    Array[File] sv_train = []
     String reference = "GRCh38"
     Int cpu = 16
     Int map_cores = 4
@@ -252,12 +275,20 @@ task ugc_wgw_cactus_chrom_map {
     tar -C split -xf "$tar_path"
     sed -i "s#~{split_root}#$PWD/split#g" "split/seqfiles/~{chromosome}.seqfile"
     cp "~{sv_gfa}" "construct/~{chromosome}.sv.gfa.gz"
+    # the scoring model of the construct step, where the chromfile's fourth column says it is
+    for f in ~{sep=" " sv_train}; do cp "$f" "construct/~{chromosome}.sv.train"; done
     sed "s#@UGC_WGW_WORK@#$PWD#g" "~{chromfile_mg}" > construct/chromfile.mg.txt
     cat construct/chromfile.mg.txt >&2
     common=(--reference ~{reference} --maxCores ~{cpu} --maxMemory ~{toil_mem}G --workDir "$toil/work")
 
     cactus-graphmap "$toil/js5" construct/chromfile.mg.txt map --batch --mapCores ~{map_cores} "${common[@]}" --logFile step5.graphmap.log
 
+    # the align step reads the model through map/chromfile.gm.txt, whose fourth column still points into construct/:
+    # it travels in the tar, and the column names it there
+    if [ -e "construct/~{chromosome}.sv.train" ]; then
+      cp "construct/~{chromosome}.sv.train" "map/~{chromosome}.sv.train"
+      sed -i "s#$PWD/construct/~{chromosome}.sv.train#$PWD/map/~{chromosome}.sv.train#" map/chromfile.gm.txt
+    fi
     sed -i "s#$PWD#@UGC_WGW_WORK@#g" map/chromfile.gm.txt map/*.seqfile
     cat map/chromfile.gm.txt >&2
     tar -cf "~{out_prefix}.map.tar" map
@@ -270,7 +301,7 @@ task ugc_wgw_cactus_chrom_map {
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0
     cpu: cpu
     memory: "~{mem} GiB"
     disk: "~{disk_size} GB"
@@ -318,6 +349,9 @@ task ugc_wgw_cactus_chrom_align {
     map_tar: {
       description: "The map step's map/ directory"
     }
+    cons_retain_pages: {
+      description: "cactus-align --consRetainPages (Cactus 4): auto (Cactus's default: the alignment job keeps the memory pages it frees when its request has room, 2 to 2.5 times faster, growing into the request), 0 or 1"
+    }
     reference: {
       description: "The reference genome's name in the graph"
     }
@@ -339,6 +373,7 @@ task ugc_wgw_cactus_chrom_align {
     Array[File] chrom_tars
     String split_root
     File map_tar
+    String cons_retain_pages = "auto"
     String reference = "GRCh38"
     Int cpu = 16
     Int mem_gb = 64
@@ -367,7 +402,8 @@ task ugc_wgw_cactus_chrom_align {
     cat map/chromfile.gm.txt >&2
     common=(--reference ~{reference} --maxCores ~{cpu} --maxMemory ~{mem_gb}G --workDir "$toil/work")
 
-    cactus-align "$toil/js6" map/chromfile.gm.txt align --batch --pangenome --outVG --consCores ~{cpu} "${common[@]}" --logFile step6.align.log
+    cactus-align "$toil/js6" map/chromfile.gm.txt align --batch --pangenome --outVG --consCores ~{cpu} --consRetainPages ~{cons_retain_pages} \
+      "${common[@]}" --logFile step6.align.log
 
     mv align/*.hal "~{out_prefix}.hal"
     mv align/*.vg "~{out_prefix}.raw.vg"
@@ -381,7 +417,7 @@ task ugc_wgw_cactus_chrom_align {
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0
     cpu: cpu
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -519,7 +555,12 @@ task ugc_wgw_cactus_chrom_join {
     zcat "~{out_prefix}.path-stats.tsv.gz" | awk -F'\t' 'NR > 1 && NF >= 3 { n = split($2, a, "#"); g = (n >= 2) ? a[1] "#" a[2] : $2; paths[g]++; bp[g] += $3 }
       END { print "genome\tpaths\tbp"; for (g in paths) print g "\t" paths[g] "\t" bp[g] }' | { read -r h; echo "$h"; sort; } > "~{out_prefix}.genome-bp.tsv"
     vg stats -D "~{out_prefix}.gbz" > "~{out_prefix}.degree.tsv"
-    tar -czf "~{out_prefix}.cactus-logs.tar.gz" step4.minigraph.log step5.graphmap.log step6.align.log step7.join.log
+    # Cactus 4's notes on the clip (how the flank trimming was calibrated, the reverse-strand runs it looked at) go with the logs
+    extra=()
+    for f in flank-stats.tsv inversion-stats.tsv; do
+      if [ -e "join/~{chromosome}.stats/$f" ]; then cp "join/~{chromosome}.stats/$f" "step7.$f"; extra+=("step7.$f"); fi
+    done
+    tar -czf "~{out_prefix}.cactus-logs.tar.gz" step4.minigraph.log step5.graphmap.log step6.align.log step7.join.log "${extra[@]+"${extra[@]}"}"
     cat "~{out_prefix}.graph-stats.tsv" "~{out_prefix}.genome-bp.tsv" >&2
     rm -rf "$toil" construct align join
   >>>
@@ -540,7 +581,7 @@ task ugc_wgw_cactus_chrom_join {
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0
     cpu: cpu
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -651,7 +692,7 @@ task ugc_wgw_cactus_chrom_join_full {
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0
     cpu: cpu
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"

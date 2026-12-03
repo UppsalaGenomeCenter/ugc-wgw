@@ -403,6 +403,56 @@ row matches the task's name, not the chromosome, so it moves every
 chromosome's job to that partition, whole nodes each; a smaller cohort
 graph stays on standard nodes with the formula.
 
+## Cactus 4.0.0 beside 3.3.0
+
+The graph stage moved to Cactus 4.0.0 in 0.30.0. Both versions built
+the same chr20 graph of the smoke's four genomes on the dev machine
+(12 to 16 cores; the whole stage through the pipeline):
+
+| task | 3.3.0 | 4.0.0 |
+|---|---|---|
+| a member's mapping to the reference | 40 min | 29 min |
+| split | 17 min 40 s | 16 min 27 s |
+| construct | 11 min 59 s | 8 min 57 s |
+| map | 7 min 56 s | 4 min 46 s |
+| align | 3 min 59 s | 2 min 51 s |
+| join | 34 min 50 s | 10 min 48 s |
+| the chromosome's four tasks | 58 min 44 s | 27 min 22 s |
+
+By hand on one input: minigraph's construction 541 s to 348 s at the
+same CPU time (it uses several threads now), the main alignment job
+103 s and 12.2 GiB to 42 s and 9.2 GiB, the join's longest vcfwave chunk
+1,807 s to 193 s. Eight haplotypes say little about hundreds: the
+construct's gain and the align step's memory at cohort size are for the
+cluster to measure.
+
+| the graph | 3.3.0 | 4.0.0 |
+|---|---|---|
+| nodes; length | 564,741; 65.46 Mb | 532,180; 65.34 Mb |
+| records in the vcfwave VCF | 165,939 | 164,561 |
+| haplotype sequence in the graph, mean | 61.59 Mb | 61.68 Mb |
+| missing haplotype genotypes | 3.9 % | 3.3 % |
+| member call rate, median | 0.938 | 0.946 |
+| the full graph | 85.04 Mb | 82.64 Mb |
+
+Away from the centromere's flank and the chromosome's end the two
+describe the same variation: net length per member and 100 kb window is
+equal in every window. Inside those stretches 84 % of the windows agree
+and 4.0.0 describes 11 % fewer SV bases while leaving fewer genotypes
+missing; no benchmark covers them, so which is nearer the truth is not
+known. Where there is a benchmark, HG002's genotypes in each graph
+against GIAB v5.0q on chr20:
+
+| | SV F1, bench | SV F1, after refine | SNV F1 | indel F1 |
+|---|---|---|---|---|
+| 3.3.0 | 0.8669 | 0.9673 | 0.9978 | 0.9483 |
+| 4.0.0 | 0.8786 | 0.9668 | 0.9980 | 0.9486 |
+
+And the reason that counts most for a cohort's reference graph: two
+4.0.0 runs of one input gave the same bytes, in the SV graph, the VCFs
+and the final graph. Two 3.3.0 runs differed in up to 0.4 % of a
+member's SV alleles.
+
 ## The reads on their own assembly: minimap2 and pbweave, pbalign
 
 The `assembly` stage aligns a sample's reads back to its own two

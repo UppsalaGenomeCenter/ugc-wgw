@@ -1,6 +1,6 @@
 version 1.0
 # ugc-pacbio-wgw — Minigraph-Cactus steps 1 and 2 in shards: the reference-only graph once, then one member's two haplotypes mapped to it per task
-# origin: none (cactus v3.3.0's own commands, doc/pangenome.md "--mgSplit"; the per-member invocation verified on the dev machine 2026-11-13)
+# origin: none (cactus v4.0.0's own commands, doc/pangenome.md "--mgSplit"; the per-member invocation verified on the dev machine 2026-11-13)
 # see docs/DESIGN.md §5, §13, §17; docs/ENTRYPOINTS.md §8.2
 import "../../../vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/structs.wdl"
 
@@ -65,7 +65,7 @@ task ugc_wgw_cactus_refgraph {
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0
     cpu: cpu
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -164,7 +164,7 @@ task ugc_wgw_cactus_map {
   }
 
   runtime {
-    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d"  # v3.3.0
+    docker: "quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e"  # v4.0.0
     cpu: cpu
     memory: "~{mem} GiB"
     disk: "~{disk_size} GB"

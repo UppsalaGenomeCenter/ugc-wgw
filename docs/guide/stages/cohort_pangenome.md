@@ -16,14 +16,14 @@ time (Cactus's `--mgSplit` route): every member's two haplotypes are mapped
 to a reference-only graph in a task of their own, one step bins the contigs
 by chromosome, then every requested chromosome is constructed, mapped,
 aligned and joined, one task for each of the four steps. The tools are
-cactus v3.3.0 (minigraph
-0.21, vg 1.76.1, vcfwave, panacus 0.5.2) from the
+cactus v4.0.0 (since 0.30.0; v3.3.0 before: its fork of minigraph 0.21,
+a vg build past 1.78.0, vcfwave, panacus 0.5.2) from the
 `comparative-genomics-toolkit/cactus` image, bcftools 1.23 from
 `pb_wdl_base` and truvari 5.5.0.
 
 ```mermaid
 flowchart TD
-  asm[/"hap_fastas and trio of every member (assembly)"/]:::data --> names["Cactus-safe names SAMPLE.1 and SAMPLE.2;<br/>per-chromosome BEDs and memory from the reference index"]
+  asm[/"hap_fastas and trio of every member (assembly)"/]:::data --> names["Cactus-safe names SAMPLE.1 and SAMPLE.2 (SAMPLE#1, SAMPLE#2 in Cactus 4 files);<br/>per-chromosome BEDs and memory from the reference index"]
   kar[/"inferred_karyotype of every member (assembly_call)"/]:::data --> freq
   ref[/"asm_fasta"/]:::data --> rg["cactus-minigraph --refOnly:<br/>the reference-only graph, once per reference"]
   names --> map
@@ -146,6 +146,29 @@ A graph of a subset has genotypes for its own members only.
 [`cohort_graph_gt`](cohort_graph_gt.md) takes the graph's structural
 variants and genotypes them in every member of a read-based cohort.
 
+## Cactus 4 since 0.30.0
+
+The stage ran Cactus 3.3.0 until 0.29.1 and runs 4.0.0 from 0.30.0 on.
+What that means for a user:
+
+- **Two runs of the same input now give the same bytes.** With 3.3.0 two
+  builds of one cohort differed in up to 0.4 % of a member's SV alleles.
+- **It is faster**, most of all the join: on the four chr20 genomes of
+  the dev machine the four chromosome tasks took 27 minutes where they
+  took 59, each member's mapping to the reference half an hour for 40
+  minutes.
+- **The graph is not the same graph.** Away from satellite-rich
+  stretches the two versions describe the same variation; inside them
+  4.0.0 describes fewer SV bases and leaves fewer genotypes missing
+  (chapter 15). Against GIAB's HG002 benchmark the two score alike. Do
+  not compare a 3.3.0 graph with a 4.0.0 graph record by record, and do
+  not expect anything of a 3.3.0 graph to replay: every task of the
+  stage has a new image, the members' mappings included.
+- **Haplotypes are named `SAMPLE#1` and `SAMPLE#2`** in Cactus's own
+  files and in the tables made from them (`ambiguous_contigs`,
+  `contig_sizes`, `chrom_construct_genomes`), where 3.3.0 wrote
+  `SAMPLE.1`. The VCFs' sample columns are the sample IDs as before.
+
 ## One mapping per member, and the ladder
 
 A haplotype's alignment to the reference-only graph depends on that
@@ -250,7 +273,11 @@ minigraph's SV graph over 10 kb or more is cut out, with the stubs that
 leaves. That is how Minigraph-Cactus keeps centromeric satellite and
 other sequence that does not align between genomes out of a graph.
 Nothing is removed for being rare: the frequency-filtered graph (Cactus's
-`filter`) is not made.
+`filter`) is not made. Since Cactus 4 (0.30.0) the clip does three
+things more: it removes edges that span more than 10 Mb of the reference,
+trims the tangled fringe an aligner leaves around a clipped stretch (up
+to 50 kb, calibrated per chromosome; the figures are in the log tar),
+and keeps chromosome ends by anchoring every contig's telomere.
 
 Every output is of this graph: both VCFs, the frequencies, the member
 statistics, the growth curves, `chrom_gbzs` and `chrom_gfas`. What it
@@ -277,7 +304,7 @@ chromosome, as `chrom_full_gbzs` and
 per haplotype in it (`chrom_full_genome_bp`). Every haplotype's whole
 sequence is in that graph; what the clip would cut hangs in it as paths
 that share no node with another genome, so it grows with every member
-(85.0 Mb against the clip graph's 65.5 Mb for four chr20 genomes). It is
+(82.6 Mb against the clip graph's 65.3 Mb for four chr20 genomes). It is
 for work that needs the complete sequence in graph coordinates. The VCFs
 and the statistics are still those of the clip graph: a VCF of the full
 graph is not made.
@@ -311,13 +338,15 @@ and other sequence that aligns poorly look new in every genome.
 
 ## Resources
 
-Dev-machine measurements on chr20-only assemblies: one member's mapping
-task about an hour for its two haplotypes at 55 GB (the reference graph's
-index; a whole-genome haplotype took 23 minutes and 65 to 80 GB on the
-cluster), the reference-only graph 4 minutes, the split 17 minutes, one
-chromosome task about 50 minutes with `cactus-align` peaking at 11 GB; the
-growth task, the VCF post-processing, the frequencies and truvari are
-minutes.
+Dev-machine measurements on chr20-only assemblies with Cactus 4: one
+member's mapping task about half an hour for its two haplotypes (the
+reference graph's index decides its memory: 55 GB with 3.3.0, where a
+whole-genome haplotype took 23 minutes and 65 to 80 GB on the cluster),
+the reference-only graph 4 minutes, the split 16 minutes, a chromosome's
+four tasks 27 minutes with `cactus-align` peaking at 9 GB; the growth
+task, the VCF post-processing, the frequencies and truvari are minutes.
+Every cluster figure on this page and in chapter 15 was measured with
+3.3.0 unless it says otherwise.
 
 Each of a chromosome's four tasks has its own request, and the call cache
 is a checkpoint between them: a task that fails or runs out of time is

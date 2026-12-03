@@ -16,12 +16,13 @@ quay.io/pacbio/gfatools@sha256:0ec85987c043e84fd492e9e0908261e365b70a6d4eaf797c3
 quay.io/pacbio/yak@sha256:7809845f03cb04e3a686178b006c42b0f61768797543d4cb46f62940ba44ffb7
 # Assembly v2 (docs/DESIGN.md §13; docs/design/assembly-v2.md §7), upstream images taken as-is, digests resolved 2026-10-20:
 # dipcall v0.3 (HPRC's wrapping of the official kit; "latest" is its only tag), HMM-Flagger v1.2.0 and secphase v0.4.4,
-# PAV 3.0.0.dev26 (development release, pinned), Minigraph-Cactus v3.3.0 (the full image: vcfwave included), Truvari 5.5.0:
+# PAV 3.0.0.dev26 (development release, pinned), Minigraph-Cactus v4.0.0 (since 0.30.0, digest resolved 2026-12-03; v3.3.0 before;
+# the full image: vcfwave included), Truvari 5.5.0:
 humanpangenomics/hpp_dipcall_v0.3@sha256:2c9293158b5dffcc66a39a687ef3b3b3492886a027e195d56b2ce6434bc0f2b6
 mobinasri/flagger@sha256:3571bbe1c5415126edd0e8e646c853cc17f390bf1e2eb7c03b283ae54bc8262c
 mobinasri/secphase@sha256:0c5b3f0dd0bf6351fbdf5638ff67b421df1ee2a610d89cdc2bdd6b0653075470
 ghcr.io/becklaboratory/pav3@sha256:729964f51e6c2d6f84c42f56065d218bfd1f275026ad50b821898dc4874925c9
-quay.io/comparative-genomics-toolkit/cactus@sha256:fb4f1bab95d9c3b003d1036989f977e8cde2ffcf90a27691b992bd7d2d1a253d
+quay.io/comparative-genomics-toolkit/cactus@sha256:fb66c681fa7809c201c98c2fa1379c95620e9badf0423c8738c4fc90cc43696e
 quay.io/biocontainers/truvari@sha256:28a193205760fad402674f6011425cee09f45085ab82d57f5ff3df4bc59c1264
 ghcr.io/uppsalagenomecenter/somalier@sha256:8b4c7d98c83fdd1e459baad80876f6eeb9a607a488ef7ce2b3db0a4ae707fe64
 ghcr.io/uppsalagenomecenter/haplogrep3@sha256:12de1423817083013a974595cabb4ca8aadbd97a3109fafe4e1ddf10a973c09e

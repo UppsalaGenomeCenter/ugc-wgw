@@ -5,6 +5,50 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 0.30.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`, as 0.29.1. One image changed:
+Minigraph-Cactus is **4.0.0** (3.3.0 before).
+
+**The `cohort_pangenome` stage runs Cactus 4.0.0.** Every other stage is
+untouched and replays.
+
+- **Graphs are reproducible.** Two runs of one input give the same
+  bytes; with 3.3.0 two builds of a cohort differed in up to 0.4 % of a
+  member's SV alleles.
+- **It is faster.** On four chr20 genomes a chromosome's four tasks took
+  27 minutes where they took 59 (the join most of all), and a member's
+  mapping to the reference 29 minutes for 40.
+- **The graph is a different graph.** Away from satellite-rich stretches
+  both versions describe the same variation; inside them 4.0.0 describes
+  fewer SV bases and leaves fewer genotypes missing. HG002's genotypes
+  in the graph score alike against GIAB v5.0q (SV F1 0.879 for 0.867
+  before refine, 0.967 after in both; SNV 0.998, indel 0.948). Guide
+  chapter 15 has the tables.
+- **Nothing of a 3.3.0 graph replays**: a cohort submitted again maps
+  every member to the reference again and rebuilds. Graphs made with
+  3.3.0 stay readable; do not compare the two record by record.
+- Haplotype names in the stage's tables (`ambiguous_contigs`,
+  `contig_sizes`, `chrom_construct_genomes`) are `SAMPLE#1` where they
+  were `SAMPLE.1`. The VCFs' sample columns do not change.
+
+### Details
+
+- The scoring model Cactus 4 trains per chromosome travels from the
+  construct task through the map task's tar to the align task; the SV
+  graph before allele zipping and the zip table are kept as task
+  outputs; the clip's calibration notes are in the log tar.
+- New stage input `cons_retain_pages` (`auto`, `0`, `1`):
+  `cactus-align --consRetainPages`. With `auto`, Cactus's default, the
+  alignment job keeps freed memory when its request has room and uses
+  more of the request than 3.3.0 did.
+- The clip graph of Cactus 4 also drops edges spanning more than 10 Mb
+  of the reference, trims the fringe around clipped stretches and keeps
+  chromosome ends by anchoring telomeres (the stage page).
+- The measurements of the guide made on a cluster are 3.3.0's unless
+  they say otherwise.
+
 ## 0.29.1
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

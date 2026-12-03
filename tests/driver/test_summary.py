@@ -1370,12 +1370,12 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertEqual((c20["nodes"], c20["edges"], c20["length"]), (501000, 701000, 61000000))
         self.assertEqual((c20["ref_length"], c20["hap_bp_min"], c20["hap_bp_avg"], c20["hap_bp_max"]), (64444167, 65000000, 65000000, 65000000))   # contig_sizes.tsv
         self.assertEqual((cp["graph"]["nodes"], cp["graph"]["length"]), (1503000, 183000000))
-        self.assertEqual(cp["contig_sizes"]["ambiguous_bp"]["S1.1"], 2000000)
+        self.assertEqual(cp["contig_sizes"]["ambiguous_bp"]["S1#1"], 2000000)
         self.assertEqual(cp["name_map"]["S2"], {"safe_name": "S2", "trio": False})
         self.assertEqual((cp["truvari"]["gt_concordance"], cp["truvari"]["TP-base_TP-gt"], cp["truvari"]["params"]["sizemin"]), (0.95, 22800, 50))
         self.assertNotIn("gt_matrix", cp["truvari"])
         self.assertIn("freq_vcf", cp)
-        self.assertEqual([g["genome"] for g in cp["split"]["genomes"]], ["S1.1", "S1.2", "S2.1", "S2.2"])
+        self.assertEqual([g["genome"] for g in cp["split"]["genomes"]], ["S1#1", "S1#2", "S2#1", "S2#2"])
         self.assertEqual(cp["split"]["ambiguous_contigs"], 18 + 18 + 19 + 19)
         self.assertEqual(cp["summary"]["pangenome"]["records"]["total"], 4100000)
         self.assertEqual(cp["summary"]["samples"]["n_in_vcf"]["pangenome"], 2)
@@ -1464,6 +1464,8 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertIn("construct_members", text)
         # the page says which graph it describes; the full graph is absent unless the run asked for it
         self.assertIn("This is Cactus's clip graph", text)
+        # the members table finds a haplotype's assigned bases under Cactus 4's spelling (S1#1) as under 3.3.0's (S1.1)
+        self.assertIn("65.0 Mb / 65.0 Mb", text)
         self.assertNotIn("full_graph", cp)
         self.assertNotIn("The full graph", text)
 

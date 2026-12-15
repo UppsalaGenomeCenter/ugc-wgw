@@ -54,7 +54,7 @@ class ResourcesCommandTest(unittest.TestCase):
         self.assertEqual(dv["rules"], f"{self.policy}:3")
         asm = rows["ugc_wgw_hifiasm_assemble"]
         self.assertEqual((asm["cpu"], asm["memory"], asm["time"], asm["partition"]),
-                         ("48", "288G", "2-00:00:00 (policy)", "fat (policy)"))
+                         ("48", "192G", "2-00:00:00 (policy)", "fat (policy)"))
         mos = rows["mosdepth"]
         self.assertEqual((mos["cpu"], mos["memory"], mos["time"], mos["partition"], mos["rules"]),
                          ("4", "8G", "3-00:00:00", "core", ""))  # mosdepth 0.3.14 task since v4.0.0
@@ -243,17 +243,17 @@ class LearnedResourcesTest(unittest.TestCase):
         code, out, _ = run_cli(["--project", str(cfg.project_dir), "resources", "--learned"])
         self.assertEqual(code, 0)
         self.assertEqual(out.strip(), "")
-        cfg.learned_path.write_text(json.dumps({"schema": 1, "tasks": {"ugc_wgw_pav": {"memory": 80 * G, "run_id": "r"},
+        cfg.learned_path.write_text(json.dumps({"schema": 1, "tasks": {"ugc_wgw_pav": {"memory": 160 * G, "run_id": "r"},
                                                                       "ugc_wgw_dipcall": {"time_minutes": 6000}}}))   # above the 3-day default
         code, out, _ = run_cli(["--project", str(cfg.project_dir), "resources", "--json", "--changed"])
         self.assertEqual(code, 0)
         rows = {r["task"]: r for r in json.loads(out)}
-        self.assertEqual(rows["ugc_wgw_pav"]["memory"], "80G (learned)")
+        self.assertEqual(rows["ugc_wgw_pav"]["memory"], "160G (learned)")
         self.assertEqual(rows["ugc_wgw_dipcall"]["time"], "4-04:00:00 (learned)")
         code, out, _ = run_cli(["--project", str(cfg.project_dir), "resources"])
         self.assertIn("learned=2 task(s)", out.splitlines()[0])
         code, out, _ = run_cli(["--project", str(cfg.project_dir), "resources", "--learned"])
         self.assertEqual(code, 0)
-        self.assertIn("ugc_wgw_pav\t-\t80G\t-\t-\t-", out)
+        self.assertIn("ugc_wgw_pav\t-\t160G\t-\t-\t-", out)
         self.assertIn("ugc_wgw_dipcall\t-\t-\t4-04:00:00\t-\t-", out)
 

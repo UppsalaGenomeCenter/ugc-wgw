@@ -48,7 +48,7 @@ task ugc_wgw_assembly_contig_qc {
     File flagger_bed
     String telomere_motif = "CCCTAA"
     Int cpu = 2
-    Int mem_gb = 8
+    Int mem_gb = 4
     RuntimeAttributes runtime_attributes
   }
 

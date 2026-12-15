@@ -1,8 +1,10 @@
+import os
+import pathlib
 import tempfile
 import unittest
 from pathlib import Path
 
-from ugc_wgw import cohorts, config, inputs, samples
+from ugc_wgw import cohorts, config, inputs, layout, samples
 from ugc_wgw.db import DB
 from ugc_wgw.log import Events
 from ugc_wgw.outputs import MissingOutputError, Outputs
@@ -496,6 +498,52 @@ class InputsTest(unittest.TestCase):
         d = self.check_doc("assembly", inputs.generate(self.ctx("sample", "K1", "assembly"), "assembly")[0])
         self.assertEqual(d["hifiasm_extra_params"], "--telo-m CCCTAA")
         self.assertEqual(d["hifiasm_mem_gb"], 200)
+
+    def test_replayed_prerequisite_hands_on_the_original_paths(self):
+        """A stage whose tasks all replay writes its outputs as hard links under the new version's directory. The next
+        stage is given the earliest name of each file, so its call-cache keys are those of the first time; a file the
+        newer run really wrote keeps its own path."""
+        old = seed_success(self.cfg, self.db, "assembly", "sample", "S2", {"sample_id": "S2", "hifi_reads": ["/r.bam"]}, mode="assembly", version="0.9.4")
+        new = seed_success(self.cfg, self.db, "assembly", "sample", "S2", {"sample_id": "S2", "hifi_reads": ["/r.bam"]}, mode="assembly", attempt=2)
+        old_out, new_out = pathlib.Path(old.run_dir) / "out", pathlib.Path(new.run_dir) / "out"
+        linked = 0
+        for f in sorted(p for p in new_out.rglob("*") if p.is_file()):
+            src = old_out / f.relative_to(new_out)
+            if "hap_fastas" in f.parts and src.is_file():   # the replayed outputs: one file under two names
+                f.unlink()
+                os.link(src, f)
+                linked += 1
+        self.assertEqual(linked, 2)
+        d = self.check_doc("assembly_call", inputs.generate(self.ctx("sample", "S2", "assembly"), "assembly_call")[0])
+        self.assertTrue(all(p.startswith(str(old_out)) for p in d["hap_fastas"]), d["hap_fastas"])
+        # what was not replayed stays where the newer run wrote it, and the run that is named as the source is the newer one
+        self.assertTrue(str(d["flagger_bed"]).startswith(str(new_out)), d["flagger_bed"])
+        doc, members = inputs.generate(self.ctx("sample", "S2", "assembly"), "assembly_call")
+        self.assertIn(("assembly", VERSION), [(m["stage"], m["ugc_wgw_version"]) for m in members])
+
+    def test_stable_path(self):
+        """layout.stable_path: the earliest version and attempt whose file is the same file; versions compare as numbers."""
+        root = self.tmp / "res" / "samples" / "S9"
+        def mk(version: str, attempt: int) -> pathlib.Path:
+            d = root / version / "assembly" / f"attempt-{attempt}" / "out" / "hap_fastas" / "0"
+            d.mkdir(parents=True)
+            return d / "a.fa.gz"
+        first = mk("0.9.4", 1)
+        first.write_text("ACGT")
+        copy = mk("0.10.0", 1)
+        copy.write_text("ACGT")                               # the same bytes written again: another file
+        for version, attempt in (("0.11.0", 1), ("0.11.0", 2), ("0.30.0", 1)):
+            os.link(first, mk(version, attempt))
+        os.symlink("attempt-2", root / "0.11.0" / "assembly" / "current")
+        newest = str(root / "0.30.0" / "assembly" / "attempt-1" / "out" / "hap_fastas" / "0" / "a.fa.gz")
+        self.assertEqual(layout.stable_path(newest), str(first))          # 0.9.4 is before 0.11.0, not after it
+        self.assertEqual(layout.stable_path(str(first)), str(first))
+        self.assertEqual(layout.stable_path(str(copy)), str(copy))
+        self.assertEqual(layout.stable_path("/nowhere/attempt-1/out/x"), "/nowhere/attempt-1/out/x")
+        self.assertEqual(layout.stable_path("/dev/null"), "/dev/null")
+        self.assertEqual(layout.stable_paths([newest, "chr20", None, [str(copy)]]), [str(first), "chr20", None, [str(copy)]])
+        first.unlink()                                         # the earliest run tidied away: the next earliest name answers
+        self.assertEqual(layout.stable_path(newest), str(root / "0.11.0" / "assembly" / "attempt-1" / "out" / "hap_fastas" / "0" / "a.fa.gz"))
 
     def test_assembly_call(self):
         seed_success(self.cfg, self.db, "assembly", "sample", "K1", {"sample_id": "K1", "hifi_reads": ["/k"], "father_id": "S1", "mother_id": "S3",

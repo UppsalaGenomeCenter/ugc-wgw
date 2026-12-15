@@ -224,6 +224,7 @@ when nothing could be written, on an unknown cohort or domain.
 | `--stage S` | all | Only tasks of this stage. |
 | `--changed` | off | Only tasks a site cap, a policy row or a learned request changes. |
 | `--learned` | off | Print the project's learned requests (escalations that worked) as rows of the site policy, for promotion. |
+| `--forget TASK` | | Remove what the project learned for this task (repeatable); later runs start it at its policy value. |
 | `--json` | off | Rows as JSON. |
 
 Prints, per task, the declared request, the effective cores, memory, wall

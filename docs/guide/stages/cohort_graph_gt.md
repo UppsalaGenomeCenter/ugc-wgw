@@ -166,8 +166,9 @@ genotypes at alleles unlike its own are harder. And it compares exact
 alleles: a carrier of a near-identical neighbour counts as a miss.
 
 **`graph_gt_missing_rate`** (cohort page, advisory): a member whose share
-of uncalled sites is more than 5 points above the cohort's median (the
-threshold `graph_gt_missing_excess_max`). Low depth, another kind of
+of uncalled sites is more than 3 points above the cohort's median (the
+threshold `graph_gt_missing_excess_max`, 0.03 since 1.0.0: one member of
+864 was beyond it, four standard deviations out; 0.05 before). Low depth, another kind of
 sample, or a genome far from the graph's members. No pass list reads it.
 
 **In the graph's members only.** A site that an assembly carries and no
@@ -178,14 +179,14 @@ second reading is the likely one.
 
 | Driver fills | You may override |
 |---|---|
-| `cohort_id`, `sample_ids`, `sample_sexes`; `read_sample_ids`, `read_sample_sexes`, `aligned_bams` and their indexes (the members whose `singleton` or `downstream` run has a haplotagged BAM); `graph_cohort_id` (`config.json` `graph_gt_cohort`), `graph_vcf` and its index (that cohort's `cohort_pangenome`, any version) | `size_min` (50), `size_max` (10000), `plup_threads` (8), `plup_mem_gb` (16), `gt_threads` (4), `gt_mem_gb` (8), `join_mem_gb` (8) |
+| `cohort_id`, `sample_ids`, `sample_sexes`; `read_sample_ids`, `read_sample_sexes`, `aligned_bams` and their indexes (the members whose `singleton` or `downstream` run has a haplotagged BAM); `graph_cohort_id` (`config.json` `graph_gt_cohort`), `graph_vcf` and its index (that cohort's `cohort_pangenome`, any version) | `size_min` (50), `size_max` (10000), `plup_threads` (8), `plup_mem_gb` (16), `gt_threads` (4), `gt_mem_gb` (8), `join_mem_gb` (16) |
 
-Resources, from the smoke test only (four members, chr20, 1,694 sites):
-23 CPU-seconds for a member's pileup index, 2 for its genotypes, the
-whole stage in 23 seconds of wall time. kanpig's author gives 4 minutes
-on 16 cores for the index of a 30x genome and 3 for genotyping it against
-4.3 million SVs, so expect well under an hour per member; measure the
-first twenty with `ugc-wgw usage --by task` before submitting hundreds.
+Resources, from 864 whole genomes on a graph of 100 members (540,604
+SV alleles listed): a member's pileup index 2 min 27 s, its genotypes
+3 min 36 s and 3.3 GB; the join 46 minutes a shard on one core; the
+whole stage in 1 h 25 min and about 500 core-hours (chapter 15). The
+join's memory is 16 GB since 1.0.0 (8 held at 864 columns with an
+unknown margin).
 
 Why kanpig and not an alignment to the graph: on the smoke test the two
 were equally good on ordinary sites, and mapping every member to the

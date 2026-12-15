@@ -596,7 +596,7 @@ task ugc_wgw_graph_gt_join {
     File graph_calls_index
     File regions_bed
     String out_prefix
-    Int mem_gb = 8
+    Int mem_gb = 16
     RuntimeAttributes runtime_attributes
   }
 

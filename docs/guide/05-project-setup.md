@@ -169,7 +169,7 @@ win over it. The same holds for the `aligner` key.
 
 ### Choosing pblab's tools (preview)
 
-PacBio's pblab release (20261201b in this version) ships an aligner,
+PacBio's pblab release (20261204 in this version) ships an aligner,
 pbalign (called pbweave until release 20261021), pbdv, a reimplementation
 of DeepVariant 1.10.0's PacBio model, and pbhifiasm, a reimplementation of
 hifiasm. Its authors call it early access: a research project, not a
@@ -222,11 +222,11 @@ the old ones. What to know before choosing them:
   minimap2's do, and Flagger reads the two alignments alike (chapter 15):
   `assembly_aligner` now offers pbalign for that step. The `aligner` key
   does not reach it; the two are chosen separately.
-- pbalign writes no `MD`, `cs` or `de` tag. For the reads on GRCh38
-  nothing in the pipeline reads them. For the reads on the assembly the
-  filter before Flagger does, so that task adds `MD` (samtools) and `de`
-  (computed as minimap2 defines it) in two passes that take longer than
-  the alignment itself.
+- The filter before Flagger reads the `MD` and `de` tags of the reads on
+  the assembly. pbalign writes them when asked (`--MD`, `--de`, since
+  pblab 20261204), and that task asks; until then the task added them
+  in two passes of its own. For the reads on GRCh38 nothing in the
+  pipeline reads them and they are not written.
 - The fail-reads path of `upstream` (a few tandem-repeat loci) keeps pbmm2;
   a sample that enters as an aligned BAM skips the aligner whatever the key.
 

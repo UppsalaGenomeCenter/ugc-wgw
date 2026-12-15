@@ -354,7 +354,7 @@ run again alone, with the earlier ones replayed.
 
 | task | cores | memory | what its time follows |
 |---|---|---|---|
-| `ugc_wgw_cactus_chrom_construct` | `construct_cpu` (4) | `construct_mem_gb` (32) | haplotypes in the construct, one after another |
+| `ugc_wgw_cactus_chrom_construct` | `construct_cpu` (16) | `construct_mem_gb` (48) | haplotypes in the construct, in batches of 50; minigraph keeps three to five cores busy on most chromosomes |
 | `ugc_wgw_cactus_chrom_map` | `chrom_cpu` (16) | 16 GB plus 10 per mapping at once | haplotypes, `chrom_cpu / chrom_map_cores` at a time |
 | `ugc_wgw_cactus_chrom_align` | `chrom_cpu` | the rule below | haplotypes, faster than in proportion |
 | `ugc_wgw_cactus_chrom_join` | `chrom_cpu` | 16 GB plus `chrom_join_mem_gb_per_gb` (2) per Gb of haplotype sequence, at least 32 | the graph's most complex region (vcfwave) |
@@ -381,15 +381,25 @@ use, and since 0.29.1 the tasks say so:
 
 The memory of the align task is the largest of three rules:
 `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32) times the
-chromosome's length in 100 Mb, and 32 GB plus `chrom_mem_gb_per_gb` (8
-since 0.27.0; 4 in 0.26.0) per Gb of haplotype sequence in the
-chromosome's graph (the haplotypes and the reference, times its length).
-The third knows the cohort: chr20 gets 64 GB at 20 members, 136 at 100,
-239 at 200 and 445 at 400, which no longer fits a 375 GB node; the align
-step peaked at 33, 55 and 145 GiB at 20, 100 and 200 members (chapter
-15), the last on 48 cores. For a cohort that large, give
-`ugc_wgw_cactus_chrom_align` a row in `resources.tsv` with the
-large-memory partition; a policy row is not cut to the standard node.
+chromosome's length in 100 Mb, and 32 GB plus `chrom_mem_gb_per_gb` (3
+since 1.0.0; 8 from 0.27.0, 4 in 0.26.0) per Gb of haplotype sequence in
+the chromosome's graph (the haplotypes and the reference, times its
+length). The third knows the cohort: at 100 members chr1 gets 183 GB
+and chr20 71, where the step's largest command used 68 and 22 GiB
+under Cactus 4.0.0 (chapter 15); at 200 members chr1 gets 332 GB and
+chr20 110. The rule of 8 was set under Cactus 3.3.0, which used 96 GiB
+on chr1 at 100 members and whose request there, 433 GB, no longer fitted
+a 375 GB node. Beyond 200 members nothing is measured under 4.0.0: a
+killed align task is run again with twice the memory (chapter 06), and a
+row for `ugc_wgw_cactus_chrom_align` in `resources.tsv` with the
+large-memory partition is not cut to the standard node.
+
+The construct's defaults are those of the hundred-member whole-genome
+run: 16 cores, because the minigraph that Cactus 4.0.0 ships builds
+with several threads (chr5 in 20 hours where 3.3.0 took 112; chr21 does
+not gain), and 48 GB, twice minigraph's highest peak (24 GB, on chr21).
+The longest chromosome task of that run took 40 hours, so the site's
+default limit of three days holds without a row.
 None of the four has a wall-time default: give them rows (chapter 12;
 one row `ugc_wgw_cactus_chrom_*` covers all four).
 

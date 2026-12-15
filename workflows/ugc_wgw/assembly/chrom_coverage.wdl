@@ -80,7 +80,7 @@ task ugc_wgw_chrom_coverage {
     Float chrx_min_fraction = 0.5
     Float chry_min_fraction = 0.1
     Int threads = 2
-    Int mem_gb = 8
+    Int mem_gb = 4
     RuntimeAttributes runtime_attributes
   }
 

@@ -107,12 +107,13 @@ contig with its length, GC, N bases and runs, telomeric bases at each end
 
 | Driver fills | You may override |
 |---|---|
-| `sample_id`, `hifi_reads`; in trio mode `father_id`, `mother_id`, `father_hifi_reads`, `mother_hifi_reads` | `assembler` (`hifiasm`), `read_aligner` (`minimap2`; from the project's `assembly_aligner`), `pbhifiasm_memory_preset` (`FAST_MODE`), `hifiasm_telomere_motif` (`CCCTAA`; empty = off), `hifiasm_extra_params`, `hifiasm_threads` (48), `hifiasm_mem_gb` (288), `yak_threads` (24), `yak_mem_gb`, `yak_params`, `hifiasm_trio_params`, `trio_low_depth_gb` (90), `keep_read_alignment` (false: the reads-to-assembly BAM is tens of GB per sample), `flagger_align_threads` (32), `flagger_align_mem_gb` (64), `flagger_threads` (16), `flagger_mem_gb` (32), `trioeval_c`, `trioeval_d` (the binning's) |
+| `sample_id`, `hifi_reads`; in trio mode `father_id`, `mother_id`, `father_hifi_reads`, `mother_hifi_reads` | `assembler` (`hifiasm`), `read_aligner` (`minimap2`; from the project's `assembly_aligner`), `pbhifiasm_memory_preset` (`FAST_MODE`), `hifiasm_telomere_motif` (`CCCTAA`; empty = off), `hifiasm_extra_params`, `hifiasm_threads` (48), `hifiasm_mem_gb` (192), `yak_threads` (24), `yak_mem_gb`, `yak_params`, `hifiasm_trio_params`, `trio_low_depth_gb` (90), `keep_read_alignment` (false: the reads-to-assembly BAM is tens of GB per sample), `flagger_align_threads` (32), `flagger_align_mem_gb` (64), `flagger_threads` (16), `flagger_mem_gb` (16), `trioeval_c`, `trioeval_d` (the binning's) |
 
-Resources: hifiasm 48 CPUs and 288 GB for up to a day at 30x (about 135 GB
-observed); yak 24 CPUs and 70 or 50 GB per parent; the Flagger alignment
-32 CPUs and 64 GB (the whole diploid assembly indexed at once), bam2cov and
-hmm_flagger 16 CPUs and 32 GB; trioeval 8 CPUs and 48 GB. The site's default
+Resources: hifiasm 48 CPUs and 192 GB (two hours and at most 131 GB over
+861 genomes at 20 to 30x; 288 GB until 1.0.0); yak 24 CPUs and 70 or 50 GB
+per parent; the Flagger alignment 32 CPUs and 64 GB (the whole diploid
+assembly indexed at once; 48 GB used at most), bam2cov and hmm_flagger 16
+CPUs and 16 GB (6 GB used); trioeval 8 CPUs and 48 GB. The site's default
 wall time of three days covers hifiasm. The yak tables are not exported; the
 call cache re-uses them for siblings. The read alignment is an output
 since 0.21.0; `keep_read_alignment = false` under `stage_inputs.assembly`
@@ -133,12 +134,13 @@ Two points to know:
   8,954 to 8,634 (minimap2: 8,922 to 8,704; before: 17,361 to 204), and
   Flagger calls 98.62 % of the assembly haploid on pbalign's alignment
   and 98.63 % on minimap2's.
-- pbalign writes no `MD`, `cs` or `de` tag, and the filter before Flagger
-  stops without the first two and crashes without the third. The task
-  adds `MD` with `samtools calmd` and computes `de` from the CIGAR as
-  minimap2 defines it. On chr20 the alignment took 10 s and the two
-  passes 33 and 71 s, so most of the task's time is the tags, until
-  pbalign writes them itself.
+- The filter before Flagger stops on a BAM without `MD` or `cs` and
+  crashes on one without `de`. pbalign writes `MD` and `de` itself
+  since pblab 20261204 (`--MD --de`, added at our request), and the
+  task asks for them. Before that the task added them in two passes
+  (`samtools calmd`, and `de` computed from the CIGAR) that took ten
+  times as long as the alignment; on HG003's chr20 pbalign's own tags
+  are the same as those, record for record.
 
 **The assembler is a project choice.** `assembler` is `hifiasm` unless
 the project says `pbhifiasm` (`ugc-wgw init --assembler pbhifiasm`, the
@@ -149,7 +151,7 @@ unchanged; `hifiasm_threads` and `hifiasm_mem_gb` are its request too,
 the telomere motif and the extra parameters do not apply to it. It has no
 trio binning: a sample with both parents' reads is refused with it. On
 the chr20 reads of the smoke its contigs were the same sequences as
-hifiasm 0.25.0's in a third of the time, and pblab 20261201b gives the
+hifiasm 0.25.0's in a third of the time, and pblab 20261201b gave the
 same contigs three times faster again than the release before it
 (chapter 15). `pbhifiasm_memory_preset` under `stage_inputs.assembly`
 (`FAST_MODE`, `LOW_MEMORY`, `ULTRA_LOW_MEMORY`) trades time for memory

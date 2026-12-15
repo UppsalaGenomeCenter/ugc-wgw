@@ -5,6 +5,45 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.0.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`, as 0.30.0. One image changed:
+the optional pblab tools are release 20261204.
+
+**The first frozen version.** No tool and no result changes. The
+defaults are set from a cohort of 864 genomes at 20 to 30x: 861
+assemblies, a hundred-member graph of the whole genome, and that
+graph's structural variants genotyped in all 864.
+
+- **Assembly QC thresholds that mean something.** Haplotype length 2.7
+  to 3.2 Gb, Flagger's flagged share at most 5 %, reliable fraction at
+  least 0.80, het loss at most 0.10, concordance with the sample's
+  reads at least 0.98. All 861 assemblies are inside them; a swap, a
+  collapsed or a partial assembly is not. A project overrides each
+  with `summary_thresholds`.
+- **Memory requests from what was used:** hifiasm 192 GB (288), the
+  assembly's smaller tasks down, three tasks that had been too low up
+  (`align_mem_gb` 40, `dipcall_mem_gb` 64, `pav_mem_gb` 80).
+- **The graph stage sized for Cactus 4.0.0:** the construct on 16
+  cores, the alignment's memory rule at a third. A hundred members on
+  the whole genome build in under three days (4,100 core-hours).
+- **One-hour limits for small tasks** in the policy a fresh install
+  writes: a job that hangs on a shared file system is ended after an
+  hour and run again, not after the site default. An existing install
+  keeps its own file; the rows are in
+  `backends/hpc/resources.tsv.example`.
+- **Since 0.30.0 also:** a raised wall time is remembered only when the
+  retry needed it (`ugc-wgw resources --forget` removes one); a stage
+  run again at a new version no longer makes the stages behind it
+  compute again; pbalign writes its own `MD` and `de` tags.
+- **Guide:** a new chapter 16, "A large cohort from a fresh install";
+  chapter 15 has the measurements behind every figure here.
+
+A changed default is a changed task for the call cache: assembly tasks
+compute again where their stage is submitted again at 1.0.0. Finished
+stages are left alone by an upgrade.
+
 ## 0.30.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

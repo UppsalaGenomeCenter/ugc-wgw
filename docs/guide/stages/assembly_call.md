@@ -66,7 +66,7 @@ the summary's PASS-versus-masked panels read.
 
 | Driver fills | You may override |
 |---|---|
-| `sample_id`, `hap_fastas`, `haplotype_labels`, `trio`, `flagger_bed` (from `assembly`); `read_small_variant_vcf` and its index when the sample has a `singleton` or `downstream` run of any version | `align_threads` (16), `align_mem_gb` (32), `dipcall_threads` (8; the task takes twice as many cores), `dipcall_mem_gb` (48), `pav_threads` (8), `pav_align_threads` (4), `pav_mem_gb` (40), `chrx_min_fraction` (0.5), `chry_min_fraction` (0.1) |
+| `sample_id`, `hap_fastas`, `haplotype_labels`, `trio`, `flagger_bed` (from `assembly`); `read_small_variant_vcf` and its index when the sample has a `singleton` or `downstream` run of any version | `align_threads` (16), `align_mem_gb` (40), `dipcall_threads` (8; the task takes twice as many cores), `dipcall_mem_gb` (64), `pav_threads` (8), `pav_align_threads` (4), `pav_mem_gb` (80), `chrx_min_fraction` (0.5), `chry_min_fraction` (0.1) |
 
 Resources (dev-machine measurements on chr20 assemblies against the whole
 reference, before the pilot sets the real rows): minimap2 asm5 needs about

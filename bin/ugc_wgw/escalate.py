@@ -19,6 +19,14 @@ finished with goes into the project's `.ugc-wgw/learned_resources.json` (task ->
 every later run of the project starts that task at the learned value (passed as a minimum in the same
 environment variable). `ugc-wgw resources` shows learned values as `(learned)` and prints them as policy rows
 with `--learned`, for promotion to the site policy.
+
+A wall time is learned only when the try that finished needed it. A task killed at its limit is not always a slow
+task: one that hung (its processes asleep, nothing written) is killed at the same limit and finishes in minutes
+when it is started again. Its doubled limit taught every later run to wait twice as long for the next one that
+hangs (seen on the cluster 2026-12-09: three jobs of 255). So the time the finishing try took, counted from the
+escalation message that preceded it, has to reach TIME_NEEDED_SHARE of the limit that message replaced; otherwise
+the event `resources.not_learned` says what was left out. Memory is learned as before: a kill for memory is never
+a task asleep. `ugc-wgw resources --forget <task>` removes what a project learned for a task.
 """
 from __future__ import annotations
 
@@ -40,6 +48,7 @@ RETRY_MAX_ENV = "MINIWDL__UGC_WGW__RESOURCE_RETRY_MAX"         # escalation insi
 ESCALATION_MESSAGE = "ugc-wgw resource escalation applied"   # the plugin's NOTICE (plugins/ugc_wgw_miniwdl)
 RUNTIME_KEY = {"time": "time_minutes", "memory": "memory_reservation"}   # resource -> miniwdl runtime key
 LEARNED_KEY = {"time_minutes": "time_minutes", "memory_reservation": "memory"}   # runtime key -> learned store key
+TIME_NEEDED_SHARE = 0.75   # a raised wall time is learned when the try that finished took this share of the old limit
 
 
 def task_stat_for(run_path: Path, node: str | None) -> wdllog.TaskStat | None:
@@ -156,6 +165,7 @@ def learn(cfg: Config, events: Events, run: RunRecord) -> list[str]:
     tasks, _ = wdllog.parse_workflow_log(run_files(run.run_path).workflow_log_json)
     learned = load_learned(cfg)
     lessons: list[str] = []
+    left_out: list[str] = []
     for t in tasks:
         if not t.escalation_changes or t.end is None or t.failed:
             continue
@@ -167,9 +177,15 @@ def learn(cfg: Config, events: Events, run: RunRecord) -> list[str]:
                 new = int(pair[1])
             except (TypeError, ValueError):
                 continue
-            entry = learned.setdefault(t.name, {})
-            if isinstance(entry.get(key), int) and int(entry[key]) >= new:  # type: ignore[call-overload]
+            known = learned.get(t.name, {}).get(key)
+            if isinstance(known, int) and known >= new:
                 continue
+            if runtime_key == "time_minutes":
+                unneeded = _time_not_needed(t)
+                if unneeded:
+                    left_out.append(f"{t.name} time_minutes {new}: {unneeded}")
+                    continue
+            entry = learned.setdefault(t.name, {})
             entry[key] = new
             entry["run_id"] = run.run_id
             entry["learned_at"] = utc_now()
@@ -178,7 +194,46 @@ def learn(cfg: Config, events: Events, run: RunRecord) -> list[str]:
         save_learned(cfg, learned)
         events.emit("resources.learned", run_id=run.run_id, subject=run.subject_id, stage=run.stage,
                     lessons=lessons, path=str(cfg.learned_path))
+    if left_out:
+        events.emit("resources.not_learned", run_id=run.run_id, subject=run.subject_id, stage=run.stage, notes=left_out)
     return lessons
+
+
+def _time_not_needed(t: wdllog.TaskStat) -> str:
+    """Why a task's raised wall time is not worth remembering: the try that finished took well under the limit it
+    replaced, as a task does that hung the first time. Empty when it is (or when the log cannot say)."""
+    last = t.escalation_last.get("time_minutes")
+    if not last or t.end is None:
+        return ""
+    try:
+        began, old = float(last[0]), float(last[1])
+    except (TypeError, ValueError):
+        return ""
+    took = (t.end - began) / 60.0
+    if old <= 0 or took >= TIME_NEEDED_SHARE * old:
+        return ""
+    return (f"the try that finished took {took:.0f} min, under the {old:.0f} min limit that was raised "
+            f"(a task that hung is killed at its limit too)")
+
+
+def forget(cfg: Config, events: Events | None, tasks: list[str]) -> tuple[list[str], list[str]]:
+    """Remove what the project learned for these tasks (`ugc-wgw resources --forget`); returns the tasks forgotten,
+    each with what it had, and the names that were not in the store."""
+    learned = load_learned(cfg)
+    gone: list[str] = []
+    unknown: list[str] = []
+    for name in tasks:
+        entry = learned.pop(name, None)
+        if entry is None:
+            unknown.append(name)
+            continue
+        had = ", ".join(f"{k} {entry[k]}" for k in ("time_minutes", "memory") if k in entry)
+        gone.append(f"{name} ({had})" if had else name)
+    if gone:
+        save_learned(cfg, learned)
+        if events is not None:
+            events.emit("resources.forgotten", tasks=gone, path=str(cfg.learned_path))
+    return gone, unknown
 
 
 def policy_rows(cfg: Config, policy: object) -> list[str]:

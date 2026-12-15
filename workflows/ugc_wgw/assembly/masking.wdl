@@ -79,7 +79,7 @@ task ugc_wgw_liftover_unreliable {
   runtime {
     docker: "~{ugc_wgw_container_registry}/minimap2@sha256:00dd2dfbb7f395672eb0e71317899f913cd64af80c02864655dc9d848202604a"  # 2.31 + k8/paftools.js (containers/minimap2)
     cpu: 2
-    memory: "8 GiB"
+    memory: "4 GiB"
     disk: "~{disk_size} GB"
     disks: "local-disk ~{disk_size} HDD"
     preemptible: runtime_attributes.preemptible_tries

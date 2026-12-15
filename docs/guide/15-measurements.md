@@ -95,7 +95,8 @@ minutes on a whole-genome BAM: the checks read the header and the first
 | `ugc_wgw_mqtl_shard` | 26 | 1 | 1.1 GB | 3 min |
 | `ugc_wgw_mqtl_gather` | 1 | 1 | 3.2 GB | 1 min |
 
-`cohort_graph_gt` has no cluster measurement yet. On the dev machine
+`cohort_graph_gt` on the cluster has its own sections below (twenty
+whole genomes, then the 864). On the dev machine
 (2026-11-19; four members, chr20 reads at 19 to 38x, the 1,694 SV alleles
 of a two-genome chr20 graph): a member's pileup index took 23
 CPU-seconds and 0.1 GB (1.7 MB for a 1.5 GB BAM), its genotypes 2
@@ -403,6 +404,294 @@ row matches the task's name, not the chromosome, so it moves every
 chromosome's job to that partition, whole nodes each; a smaller cohort
 graph stays on standard nodes with the formula.
 
+## P100 on the whole genome (0.29.1, Cactus 3.3.0)
+
+The first graph of every chromosome: the hundred members of P100, all of
+them in the construct, 16 cores per chromosome task (4 for the
+construct, where 3.3.0's minigraph uses one). It ran from 2026-12-02 to
+2026-12-07, 4 days 17 hours, without a failed task.
+
+**The graph.** 3.235 Gb over a reference of 3.088 Gb: 146 Mb of
+sequence the reference lacks; 66.9 million nodes, 93.0 million edges;
+217 Mb of the reference in 234 gaps of the clip graph. 20,127,679
+records in the vcfwave VCF, of them 111,476 of 50 bp and more; a
+member's call rate has median 0.946 (0.908 to 0.971). The hundredth
+member adds 0.43 Mb of new sequence over the whole genome (0.33 Mb in
+the ranked order), and the sequence every member has stands at
+2.762 Gb.
+
+**Time does not follow length.**
+
+| chromosome | reference (Mb) | graph (Mb) | construct | map | align | join | all four | align, largest command (GiB) |
+|---|---|---|---|---|---|---|---|---|
+| chr1 | 249 | 268 | 38 h 09 min | 10 h 21 min | 5 h 16 min | 4 h 45 min | 58 h 33 min | 96 |
+| chr2 | 242 | 250 | 5 h 28 min | 1 h 46 min | 4 h 26 min | 10 h 07 min | 21 h 49 min | 91 |
+| chr3 | 198 | 204 | 15 h 56 min | 4 h 03 min | 3 h 17 min | 4 h 09 min | 27 h 27 min | 83 |
+| chr4 | 190 | 197 | 5 h 51 min | 1 h 42 min | 3 h 08 min | 4 h 23 min | 15 h 05 min | 84 |
+| chr5 | 182 | 190 | 85 h 36 min | 20 h 21 min | 3 h 02 min | 2 h 55 min | 111 h 56 min | 81 |
+| chr6 | 171 | 176 | 4 h 04 min | 1 h 07 min | 2 h 56 min | 3 h 40 min | 11 h 48 min | 71 |
+| chr7 | 159 | 172 | 9 h 16 min | 2 h 32 min | 3 h 38 min | 3 h 24 min | 18 h 51 min | 79 |
+| chr8 | 145 | 150 | 13 h 19 min | 3 h 08 min | 3 h 16 min | 2 h 33 min | 22 h 18 min | 60 |
+| chr9 | 138 | 143 | 3 h 26 min | 1 h 05 min | 3 h 05 min | 3 h 21 min | 10 h 58 min | 67 |
+| chr10 | 134 | 141 | 8 h 50 min | 2 h 51 min | 2 h 43 min | 8 h 26 min | 22 h 51 min | 60 |
+| chr11 | 135 | 140 | 3 h 49 min | 1 h 16 min | 3 h 16 min | 2 h 30 min | 10 h 53 min | 56 |
+| chr12 | 133 | 137 | 3 h 32 min | 1 h 00 min | 3 h 00 min | 5 h 01 min | 12 h 35 min | 54 |
+| chr13 | 114 | 117 | 3 h 08 min | 0 h 47 min | 1 h 45 min | 3 h 50 min | 9 h 31 min | 43 |
+| chr14 | 107 | 110 | 3 h 03 min | 0 h 51 min | 1 h 54 min | 1 h 43 min | 7 h 32 min | 45 |
+| chr15 | 102 | 108 | 3 h 16 min | 1 h 00 min | 2 h 01 min | 2 h 36 min | 8 h 54 min | 46 |
+| chr16 | 90 | 96 | 18 h 34 min | 6 h 44 min | 3 h 16 min | 2 h 05 min | 30 h 40 min | 57 |
+| chr17 | 83 | 87 | 3 h 44 min | 1 h 17 min | 3 h 02 min | 5 h 37 min | 13 h 42 min | 43 |
+| chr18 | 80 | 83 | 4 h 35 min | 1 h 24 min | 1 h 29 min | 5 h 35 min | 13 h 05 min | 40 |
+| chr19 | 59 | 69 | 7 h 20 min | 2 h 26 min | 2 h 56 min | 1 h 58 min | 14 h 42 min | 53 |
+| chr20 | 64 | 70 | 10 h 56 min | 4 h 12 min | 1 h 54 min | 2 h 12 min | 19 h 16 min | 40 |
+| chr21 | 47 | 51 | 50 h 16 min | 26 h 35 min | 2 h 50 min | 1 h 50 min | 81 h 32 min | 53 |
+| chr22 | 51 | 54 | 4 h 56 min | 1 h 00 min | 1 h 37 min | 1 h 08 min | 8 h 42 min | 32 |
+| chrX | 156 | 162 | 3 h 30 min | 1 h 01 min | 2 h 15 min | 3 h 05 min | 9 h 52 min | 74 |
+| chrY | 57 | 60 | 2 h 21 min | 0 h 48 min | 0 h 08 min | 1 h 31 min | 4 h 49 min | 28 |
+| all 24 | | | 313 h 06 min | 99 h 27 min | 66 h 22 min | 88 h 37 min | 567 h 33 min | |
+
+- chr5 takes 4 days 16 hours and is the whole run's length; chr21, a
+  fifth of chr1's size, takes longer than chr1. Nine chromosomes are
+  done in half a day.
+- It is the chromosome, not a few assemblies: on chr5 the median
+  haplotype takes 17.8 minutes in the construct (19 of 200 over an
+  hour, the five slowest 10 % of the time), on chr21 11.8 minutes, on
+  chr1 6.8; on chr2 1.3 and on chr6 0.9. The mapping to the SV graph
+  follows the construct (chr21 26 h 35 min, chr5 20 h 21 min).
+- chr20 is what it was alone (construct 10 h 56 min, all four 19 h
+  16 min; 18 h 47 min in one task at 0.23.4).
+- The construct is 55 % of the 567 chromosome-hours, the mapping 18 %.
+
+**Memory.** By Cactus's own log, the largest single command is the
+alignment's `cactus_consolidated`: 96 GiB on chr1 at 16 cores, 40 on
+chr20, 53 on chr21 and chr19, 28 on chrY. The join's largest is 59 GiB
+(chr1), the construct's and the mapping's 13. SLURM's accounting of the
+whole job says more (alignment 225 GB, join 115 of the 117 asked,
+construct 32 of 32): it counts everything in the job's memory group,
+the file cache with it, and a job at its limit there was not killed.
+The alignment asked 375 GB for chr1 where 96 GiB were used by the
+command that decides.
+
+**Core-hours** (16 cores asked, 4 for the construct): construct 1,363,
+mapping 1,722, join 1,537, alignment 1,131; 5,750 for the 24
+chromosomes, with 25 to 41 % of the asked cores busy.
+
+What it means for the next run is in the runbook of the cluster: the
+time limit of a chromosome task was five days and chr5 used 4 days
+16 hours of it.
+
+## P100 on the whole genome with Cactus 4.0.0 (0.30.0)
+
+The same hundred members, every one in the construct, 16 cores per
+chromosome task and 16 threads for the construct. It ran from
+2026-12-12 to 2026-12-14, 2 days 20 hours (4 days 17 hours with
+3.3.0), without a failed task.
+
+**The graph.** 3.222 Gb over the reference's 3.088 Gb: 134 Mb of
+sequence the reference lacks (146 with 3.3.0); 64.7 million nodes
+(66.9), 89.7 million edges. 19,836,445 records in the vcfwave VCF
+(20,127,679), of them 107,225 of 50 bp and more (111,476). A member's
+call rate has median 0.954 (0.946) and runs from 0.919 to 0.976 (0.908
+to 0.971); a haplotype has 2.814 Gb of its sequence in the graph
+(2.811). The hundredth member of the ranked order adds 0.26 Mb (0.33).
+A smaller graph that holds a little more of every haplotype and leaves
+fewer genotypes missing.
+
+| chromosome | graph (Mb) | construct | map | align | join | all four | all four, 3.3.0 | minigraph's peak (GB) | align, largest command (GiB) |
+|---|---|---|---|---|---|---|---|---|---|
+| chr1 | 266 | 7 h 11 min | 7 h 27 min | 3 h 57 min | 3 h 40 min | 22 h 15 min | 58 h 33 min | 15 | 68 |
+| chr2 | 249 | 2 h 07 min | 1 h 35 min | 3 h 16 min | 4 h 54 min | 11 h 53 min | 21 h 49 min | 10 | 66 |
+| chr3 | 204 | 2 h 45 min | 1 h 32 min | 2 h 36 min | 2 h 42 min | 9 h 35 min | 27 h 27 min | 9 | 54 |
+| chr4 | 197 | 1 h 38 min | 1 h 00 min | 2 h 13 min | 2 h 41 min | 7 h 34 min | 15 h 05 min | 8 | 52 |
+| chr5 | 189 | 8 h 55 min | 6 h 30 min | 2 h 08 min | 2 h 17 min | 19 h 52 min | 111 h 56 min | 11 | 49 |
+| chr6 | 176 | 1 h 12 min | 0 h 43 min | 2 h 08 min | 2 h 32 min | 6 h 36 min | 11 h 48 min | 7 | 48 |
+| chr7 | 172 | 4 h 53 min | 2 h 20 min | 2 h 37 min | 2 h 23 min | 12 h 15 min | 18 h 51 min | 9 | 48 |
+| chr8 | 149 | 3 h 32 min | 2 h 11 min | 2 h 05 min | 2 h 10 min | 9 h 59 min | 22 h 18 min | 7 | 42 |
+| chr9 | 142 | 1 h 01 min | 0 h 40 min | 2 h 19 min | 2 h 18 min | 6 h 20 min | 10 h 58 min | 7 | 37 |
+| chr10 | 140 | 2 h 16 min | 1 h 25 min | 1 h 47 min | 4 h 00 min | 9 h 30 min | 22 h 51 min | 8 | 40 |
+| chr11 | 139 | 1 h 12 min | 0 h 43 min | 2 h 16 min | 1 h 56 min | 6 h 08 min | 10 h 53 min | 6 | 38 |
+| chr12 | 137 | 1 h 05 min | 0 h 39 min | 2 h 12 min | 2 h 48 min | 6 h 46 min | 12 h 35 min | 6 | 39 |
+| chr13 | 117 | 0 h 54 min | 0 h 31 min | 1 h 05 min | 2 h 03 min | 4 h 35 min | 9 h 31 min | 5 | 28 |
+| chr14 | 110 | 0 h 54 min | 0 h 31 min | 1 h 22 min | 1 h 11 min | 4 h 00 min | 7 h 32 min | 4 | 27 |
+| chr15 | 107 | 1 h 09 min | 0 h 37 min | 1 h 23 min | 1 h 37 min | 4 h 48 min | 8 h 54 min | 6 | 25 |
+| chr16 | 95 | 3 h 05 min | 3 h 49 min | 2 h 16 min | 1 h 35 min | 10 h 45 min | 30 h 40 min | 7 | 29 |
+| chr17 | 87 | 0 h 51 min | 0 h 35 min | 2 h 20 min | 2 h 30 min | 6 h 18 min | 13 h 42 min | 5 | 28 |
+| chr18 | 83 | 1 h 15 min | 0 h 40 min | 0 h 56 min | 1 h 05 min | 3 h 58 min | 13 h 05 min | 4 | 22 |
+| chr19 | 68 | 1 h 50 min | 0 h 54 min | 2 h 32 min | 1 h 31 min | 6 h 49 min | 14 h 42 min | 5 | 24 |
+| chr20 | 69 | 4 h 19 min | 1 h 37 min | 1 h 17 min | 1 h 24 min | 8 h 38 min | 19 h 16 min | 8 | 22 |
+| chr21 | 50 | 39 h 39 min | 25 h 58 min | 1 h 02 min | 1 h 05 min | 67 h 47 min | 81 h 32 min | 24 | 19 |
+| chr22 | 54 | 2 h 00 min | 0 h 51 min | 1 h 20 min | 0 h 39 min | 4 h 52 min | 8 h 42 min | 5 | 20 |
+| chrX | 161 | 0 h 56 min | 0 h 38 min | 1 h 49 min | 1 h 46 min | 5 h 11 min | 9 h 52 min | 9 | 31 |
+| chrY | 60 | 0 h 34 min | 0 h 23 min | 0 h 06 min | 0 h 27 min | 1 h 32 min | 4 h 49 min | 5 | 15 |
+| all 24 | | 95 h 27 min | 64 h 00 min | 47 h 11 min | 51 h 25 min | 258 h 05 min | 567 h 33 min | | |
+
+- **Every chromosome but one is done within a day.** chr5 took 19 h
+  52 min where it had taken 111 h 56 min, chr1 22 h 15 min for 58 h
+  33 min, chr16 10 h 45 min for 30 h 40 min: the construct's threads
+  do there what they did on chr20 (four to ten cores busy).
+- **chr21 is the run's length**: 67 h 47 min, its construct 39 h
+  39 min with fewer than two cores busy and its mapping 25 h 58 min,
+  as in the run of chr20 and chr21 alone. Without it the run would
+  have ended with chr1, in under a day.
+- The construct is 37 % of the 258 chromosome-hours (55 % of 567 with
+  3.3.0), the mapping 25 %.
+
+**Memory.** minigraph's peak is 24 GB on chr21 and 15 on chr1, 4 to 11
+elsewhere. The alignment's largest command used 68 GiB on chr1 (96
+with 3.3.0) and 15 to 66 elsewhere; the join's 55 GiB at most, the
+mapping's 13.
+
+**Core-hours** (16 cores asked): construct 1,527, mapping 1,024, join
+823, alignment 755; 4,130 for the 24 chromosomes (5,750 with 3.3.0,
+whose construct asked 4 cores).
+
+## The graph's SVs genotyped in twenty whole genomes (0.30.0)
+
+`cohort_graph_gt` on the cluster for the first time: the SV alleles of
+the whole-genome P100 graph (Cactus 3.3.0, the section above) genotyped
+with kanpig in the first twenty members of the 864, three of whom are
+members of the graph. 32 minutes from submission to the cohort VCF.
+
+**The site list.** 23.8 million records of the graph's VCF give 562,572
+SV alleles of 50 bp and more; 15,863 of them are longer than 10 kb and
+are listed but not genotyped, 546,709 are.
+
+| | 50 to 999 bp | 1 to 9.9 kb | 10 kb and more |
+|---|---|---|---|
+| insertions | 350,839 | 100,039 | 13,660 |
+| deletions | 81,462 | 14,367 | 2,205 |
+
+Four in five lie in tandem repeats (442,580), 40,553 in the regions
+sawfish excludes.
+
+**The genotypes.** 94.5 % of the 10.9 million possible genotypes are
+called; per member 0.942 to 0.950 (median 0.945), no member flagged. A
+member carries about 20,700 of the alleles heterozygous and 6,000
+homozygous. 136,891 sites vary among the twenty; 349,394 have no
+carrier among them (the graph's hundred are a wider sample). The three
+graph members look like the seventeen others (call rate 0.946 against
+0.945).
+
+**Reads against assemblies**, for the three members whose assemblies
+are in the graph (1.44 million genotypes compared):
+
+| | compared | same genotype |
+|---|---|---|
+| all | 1,442,744 | 95.0 % |
+| outside tandem repeats and excluded regions | 236,610 | 97.2 % |
+| in tandem repeats | 1,164,181 | 94.6 % |
+| in excluded regions | 41,953 | 93.6 % |
+| insertions; deletions | 1,192,485; 250,259 | 95.6 %; 92.2 % |
+| 50 to 999 bp; 1 to 9.9 kb | 1,172,187; 270,555 | 94.5 %; 97.3 % |
+
+Where they differ, the reads miss a carrier the assembly has more often
+(40,968) than they add one (27,702). The chr20 smoke with a two-genome
+graph had said 92.5 %, 79 % and 48 % for the three contexts: a graph of
+a hundred describes the repeats well enough for the reads to be placed.
+
+**Resources per member:** the pileup index 1 min 19 s (8 threads), the
+genotyping 4 min 08 s (4 threads, 3.4 GB of 8); half a core-hour a
+member, so about 400 core-hours for the 864. The cohort VCF of twenty
+is 132 MB, the sites-only copy 122 MB.
+
+## The graph's SVs genotyped in the 864 (0.30.0)
+
+The same graph and site list as the twenty above, every member of the
+cohort: 864 members, all with reads, 100 of them members of the graph.
+2 hours 5 minutes from submission to the cohort VCF, no failed task.
+
+**The genotypes.** 94.35 % of the 472 million possible genotypes are
+called. Of the 546,709 alleles genotyped:
+
+| | alleles | share |
+|---|---|---|
+| carried by a member of the cohort | 367,029 | 67 % |
+| in the graph's assemblies, in nobody's reads | 142,716 | 26 % |
+| called, no carrier here or in the graph's genotypes | 26,136 | 5 % |
+| called in nobody | 10,828 | 2 % |
+
+A quarter of the graph's SV alleles are found by the reads in no one,
+the hundred whose assemblies carry them included. A member carries
+about 20,400 alleles heterozygous and 6,100 homozygous (17,200
+insertions, 9,300 deletions); heterozygous 19,800 to 21,100 from the
+5th to the 95th percentile.
+
+**The call rate over the cohort:**
+
+| | members | lowest | 5th percentile | median | 95th | highest |
+|---|---|---|---|---|---|---|
+| all | 864 | 0.907 | 0.932 | 0.944 | 0.953 | 0.958 |
+| in the graph | 100 | 0.930 | 0.936 | 0.947 | 0.955 | 0.956 |
+| not in the graph | 764 | 0.907 | 0.932 | 0.944 | 0.953 | 0.958 |
+
+- It follows the depth at the sites (correlation 0.60): median 0.940
+  below 15x, 0.947 from 15x to 20x, 0.952 above. The graph's members
+  have a little more depth (15.9x against 15.1x), which accounts for
+  about half of their 0.003.
+- No member is flagged: the lowest is 0.037 under the cohort's rate
+  and `graph_gt_missing_excess_max` is 0.05. Eight members are more
+  than 0.02 under it, 68 more than 0.01. Seven of the eight lowest come
+  from one early stretch of the sample list and are lower than their
+  depth explains.
+- A member of the graph carries about 400 more heterozygous alleles
+  than one who is not (20,760 against 20,350): its own rare alleles are
+  in the site list, those of the others are not.
+
+**Reads against assemblies**, for the hundred members of the graph
+(48.1 million genotypes compared):
+
+| | compared | same genotype |
+|---|---|---|
+| all | 48,130,252 | 95.05 % |
+| outside tandem repeats and excluded regions | 7,917,729 | 97.3 % |
+| in tandem repeats | 38,729,179 | 94.6 % |
+| in excluded regions | 1,483,344 | 93.8 % |
+| insertions; deletions | 39,767,654; 8,362,598 | 95.7 %; 92.1 % |
+| 50 to 999 bp; 1 to 9.9 kb | 39,059,511; 9,070,671 | 94.5 %; 97.3 % |
+
+The figures of the three in the twenty hold for the hundred, and they
+hold member by member: 0.948 to 0.952, every one. The reads miss a
+carrier the assembly has (1.36 million genotypes) more often than they
+add one (0.91 million).
+
+**Resources:**
+
+| task | jobs | mean time | core-hours |
+|---|---|---|---|
+| `ugc_wgw_kanpig_plup` | 844 | 2 min 27 s | 276.5 |
+| `ugc_wgw_kanpig_gt` | 864 | 3 min 36 s | 207.7 |
+| `ugc_wgw_graph_gt_join` | 26 | 58 min 16 s | 25.2 |
+| `ugc_wgw_graph_gt_sites` | 1 | 5 min 44 s | 0.2 |
+| `ugc_wgw_graph_gt_gather` | 1 | 1 min 36 s | 0.03 |
+
+510 core-hours, 0.6 a member (the twenty had said 0.5: the pileup
+index took twice as long with the cluster busy, and uses a third of
+the eight cores it asks). The join is what the run waits for: an hour
+a region shard at 864 columns, on one core, within its 8 GB. The
+cohort VCF is 563 MB (132 MB for twenty).
+
+### The same on the Cactus 4.0.0 graph
+
+The 864 genotyped again on the whole-genome graph that Cactus 4.0.0
+built of the same hundred members (1 hour 25 minutes, no failed task):
+
+| | 3.3.0 graph | 4.0.0 graph |
+|---|---|---|
+| SV alleles listed; genotyped | 562,572; 546,709 | 540,604; 524,138 |
+| carried by a member of the cohort | 367,029 (67 %) | 362,971 (69 %) |
+| in the graph's assemblies, in nobody's reads | 142,716 | 131,149 |
+| called in nobody | 10,828 | 7,436 |
+| call rate | 0.9435 | 0.9490 |
+| a member's call rate, lowest; median; highest | 0.907; 0.944; 0.958 | 0.911; 0.950; 0.962 |
+| heterozygous; homozygous alleles a member, median | 20,387; 6,130 | 20,505; 6,148 |
+| reads against assemblies, the hundred graph members | 95.05 % | 94.91 % |
+| the cohort VCF | 563 MB | 544 MB |
+
+Four in a hundred fewer alleles to genotype and one in a hundred fewer
+that anyone carries; a member carries a few more of them, and half a
+point more of the genotypes are called. The members with the lowest
+call rates are the same ones.
+
 ## Cactus 4.0.0 beside 3.3.0
 
 The graph stage moved to Cactus 4.0.0 in 0.30.0. Both versions built
@@ -452,6 +741,68 @@ And the reason that counts most for a cohort's reference graph: two
 4.0.0 runs of one input gave the same bytes, in the SV graph, the VCFs
 and the final graph. Two 3.3.0 runs differed in up to 0.4 % of a
 member's SV alleles.
+
+### A hundred members on the cluster: chr20 and chr21
+
+The first run of 0.30.0 on the cluster built the graph of P100 (200
+haplotypes, every member in the construct) for chr20, the chromosome
+whose 3.3.0 graphs are known best, and chr21, a small chromosome that
+had taken 3.3.0 longer than any but chr5. 16 cores a task; the 3.3.0
+times are those of the whole-genome run above (its construct had 4
+threads, this one 16).
+
+| task | chr20, 3.3.0 | chr20, 4.0.0 | chr21, 3.3.0 | chr21, 4.0.0 |
+|---|---|---|---|---|
+| construct | 10 h 56 | 4 h 21 | 50 h 16 | 40 h 42 |
+| map | 4 h 12 | 1 h 44 | 26 h 35 | 29 h 45 |
+| align | 1 h 54 | 1 h 26 | 2 h 50 | 1 h 05 |
+| join | 2 h 12 | 1 h 17 | 1 h 50 | 1 h 07 |
+| the four | 19 h 16 | 8 h 50 | 81 h 32 | 72 h 41 |
+
+- **chr20 is twice as fast, chr21 hardly.** The construct is four
+  minigraph commands of 50 haplotypes each. On chr20 they keep 3.4 to
+  4.7 cores busy and take 30 to 90 minutes (two to four hours with
+  3.3.0). On chr21 they keep 1.6 to 1.9 cores busy, as with 3.3.0, and
+  take ten hours each (twelve): what is slow there is still done on one
+  core, with a fifth less work. chr21's mapping is no faster either:
+  200 mappings of half an hour on four cores, four at a time.
+- **The construct needs twice the memory:** minigraph's peak is 23.5 GB
+  on chr21 (11.6 with 3.3.0) and 8 on chr20 (3), against a request of
+  32 GB that does not grow with the chromosome. Ask 64
+  (`construct_mem_gb`) for a whole genome.
+- The other tasks need less: the largest command of the alignment used
+  11 and 9 GiB (20 and 18 with 3.3.0), of the join 17 and 12.
+
+| the graph | chr20, 3.3.0 | chr20, 4.0.0 | chr21, 3.3.0 | chr21, 4.0.0 |
+|---|---|---|---|---|
+| nodes | 1,807,427 | 1,610,286 | 1,470,222 | 1,223,537 |
+| length | 69.58 Mb | 69.02 Mb | 50.63 Mb | 49.90 Mb |
+| sequence the reference lacks | 5.14 Mb | 4.58 Mb | 3.92 Mb | 3.19 Mb |
+| haplotype sequence in the graph, mean | 60.91 Mb | 60.82 Mb | 36.31 Mb | 36.13 Mb |
+
+The 4.0.0 graph is the smaller one: a tenth to a sixth fewer nodes and
+11 % and 19 % less sequence that the reference lacks, while a haplotype
+has all but 0.1 % and 0.5 % of what it had in the graph. Much of the
+difference is therefore the same sequence held once where 3.3.0 held
+it in several near-identical copies, not sequence left out. The two
+chr20 VCFs (489,046 records with 3.3.0, 457,828 with 4.0.0), member by
+member:
+
+| chr20 | outside the hard stretches | 25 to 32 Mb and from 61 Mb |
+|---|---|---|
+| call rate, median, 3.3.0 and 4.0.0 | 0.9968 and 0.9970 | 0.838 and 0.836 |
+| records, 3.3.0 and 4.0.0 | 354,754 and 354,073 | 134,292 and 103,755 |
+| net length per member and 100 kb window equal (both called) | 98.9 % | 97.8 % |
+| SV bases described, 3.3.0 and 4.0.0 | 33.8 and 30.7 Mb | 33.4 and 26.9 Mb |
+
+The call rate over the chromosome is 0.954 and 0.959, and the lowest
+member's 0.876 and 0.915. The alleles of 50 bp to 10 kb, the ones the
+graph's SV genotyping uses, are 17,004 and 16,866; what 4.0.0 has fewer
+of is long alleles in the satellite-rich stretches (insertions of 10 kb
+and more: 228 and 157). A member finds 86 % of its 3.3.0 SV alleles
+again in the 4.0.0 graph at the same place and size (81 to 90 %): the
+two describe the same haplotypes in different pieces, as on the smoke.
+chr21's call rate with 4.0.0 is 0.906.
 
 ## The reads on their own assembly: minimap2 and pbweave, pbalign
 
@@ -523,9 +874,22 @@ alignment task took 41 s on average where the minimap2 task takes 6 min
 49 s; most of the 41 s is not the alignment (10 s) but the two tags the
 filter before Flagger reads and pbalign does not write, `MD` and `de`,
 added in passes of their own. On GRCh38 the fix moves 0.25 % of these
-reads, and the agreement with pbmm2 is what it was. What a whole genome
-takes, and whether the two passes stay small beside it, the cluster has
-to say.
+reads, and the agreement with pbmm2 is what it was.
+
+**The tags from pbalign itself (pblab 20261204).** The developers
+were asked for the tags, and release 20261204 has `--MD`, `--cs` and
+`--de`. On HG003's chr20 reads against its assembly:
+
+| | 20261201b and two passes | 20261204, `--MD --de` |
+|---|---|---|
+| records (name, flag, contig, position, MAPQ, CIGAR) | 186,338 | the same 186,338 |
+| `MD` | `samtools calmd` | equal in all 186,316 mapped records |
+| `de` | from the CIGAR, four decimals | equal to the fourth decimal in all |
+| records the filter before Flagger passes | 184,795 | 184,795 |
+| alignment; tags | 9.8 s; 33 s + 71 s | 8.6 s; none (8.5 s without the tags) |
+
+So the task is now the alignment and one copy of the BAM. What a whole
+genome takes, the cluster has to say.
 
 ## pbhifiasm beside hifiasm
 

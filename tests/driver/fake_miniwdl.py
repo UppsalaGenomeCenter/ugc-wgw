@@ -554,7 +554,10 @@ def main(argv: list[str] | None = None) -> int:
                                   "summary": f"{resource} {base[1]}\u2192{new}", "changes": {base[0]: [base[1], new]},
                                   "spec": esc, "source": src, "timestamp": now + 0.5})
                 if not os.environ.get("UGC_WGW_FAKE_TASK_LOG"):
-                    log_lines.append({"level": "NOTICE", "message": "done", "source": src, "timestamp": now + 1.0})
+                    # a task raised for time is a slow one here: it took more than the limit it had (one that finishes
+                    # well under it is taken for a task that hung, and teaches nothing: escalate.learn)
+                    took = base[1] * 60 * 1.25 if resource == "time" else 0.5
+                    log_lines.append({"level": "NOTICE", "message": "done", "source": src, "timestamp": now + 0.5 + took})
                 (run_dir / "workflow.log.json").write_text("".join(json.dumps(line) + "\n" for line in log_lines))
             else:
                 log_lines.append({"level": "ERROR", "message": "task fake_task failed", "source": src, "timestamp": now + 1.0})

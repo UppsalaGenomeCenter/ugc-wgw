@@ -192,10 +192,10 @@ workflow ugc_wgw_cohort_pangenome {
       description: "cactus-align --consRetainPages for each chromosome's align task: auto (Cactus 4's default: the alignment job keeps freed memory pages when its request has room, which is faster and grows into the request), 0 (never) or 1"
     }
     construct_cpu: {
-      description: "Cores of each chromosome's construct task (minigraph's construction keeps one or two busy)"
+      description: "Cores of each chromosome's construct task (the minigraph of Cactus 4.0.0 keeps three to five busy on most chromosomes, under two on chr21)"
     }
     construct_mem_gb: {
-      description: "Memory (GB) of each chromosome's construct task"
+      description: "Memory (GB) of each chromosome's construct task and of its minigraph job (24 GB the highest of 24 chromosomes at 100 members, on chr21)"
     }
     chrom_cpu: {
       description: "Cores of each chromosome's map, align and join tasks"
@@ -210,7 +210,7 @@ workflow ugc_wgw_cohort_pangenome {
       description: "Memory (GB) per 100 Mb of chromosome; the largest of the three rules applies"
     }
     chrom_mem_gb_per_gb: {
-      description: "Memory (GB) of the align task per Gb of haplotype sequence in the chromosome's graph (haplotypes and the reference times the chromosome's length), on top of 32 GB: the rule that knows the cohort's size (chr20: 64 GB at 20 members, 136 at 100, 239 at 200; measured peaks 33, 55 and 145 GiB)"
+      description: "Memory (GB) of the align task per Gb of haplotype sequence in the chromosome's graph (haplotypes and the reference times the chromosome's length), on top of 32 GB: the rule that knows the cohort's size (at 100 members chr1 gets 183 GB and chr20 71; their largest command used 68 and 22 GiB under Cactus 4.0.0. 8 until 1.0.0, set under Cactus 3.3.0)"
     }
     chrom_join_mem_gb_per_gb: {
       description: "Memory (GB) of the join task per Gb of haplotype sequence in the chromosome's graph, on top of 16 GB and at least 32 (chr20: 32 GB at 20 members, 42 at 100, 68 at 200; measured peaks 4, 17 and 36 GiB)"
@@ -271,13 +271,13 @@ workflow ugc_wgw_cohort_pangenome {
     Int? construct_members
     Boolean full_graph = false
     String cons_retain_pages = "auto"
-    Int construct_cpu = 4
-    Int construct_mem_gb = 32
+    Int construct_cpu = 16
+    Int construct_mem_gb = 48
     Int chrom_cpu = 16
     Int chrom_map_cores = 4
     Int chrom_mem_gb_floor = 64
     Int chrom_mem_gb_per_100mb = 32
-    Int chrom_mem_gb_per_gb = 8
+    Int chrom_mem_gb_per_gb = 3
     Int chrom_join_mem_gb_per_gb = 2
     Int freq_threads = 2
     Int freq_mem_gb = 4

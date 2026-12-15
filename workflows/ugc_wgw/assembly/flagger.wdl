@@ -149,7 +149,7 @@ task ugc_wgw_flagger_correct_bam {
       description: "Threads (BAM I/O)"
     }
     mem_gb: {
-      description: "Memory (GB)"
+      description: "Memory (GB); 0.14 GB the highest of 861 genomes"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"
@@ -164,7 +164,7 @@ task ugc_wgw_flagger_correct_bam {
     Int min_alignment_length = 5000
     Float max_divergence = 0.1
     Int threads = 8
-    Int mem_gb = 16
+    Int mem_gb = 4
     RuntimeAttributes runtime_attributes
   }
 
@@ -241,7 +241,7 @@ task ugc_wgw_flagger_hmm {
       description: "Threads"
     }
     mem_gb: {
-      description: "Memory (GB)"
+      description: "Memory (GB); 6.3 GB the highest of 861 genomes"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"
@@ -256,7 +256,7 @@ task ugc_wgw_flagger_hmm {
     Int mapq_threshold = 10
     Int min_alignment_length = 5000
     Int threads = 16
-    Int mem_gb = 32
+    Int mem_gb = 16
     RuntimeAttributes runtime_attributes
   }
 

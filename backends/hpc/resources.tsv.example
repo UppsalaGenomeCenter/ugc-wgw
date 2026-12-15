@@ -12,7 +12,46 @@
 # A partition here only takes effect when SLURM_PARTITION, not SLURM_EXTRA_ARGS, names the default.
 # Lowering cpu leaves a command's own --threads as declared (oversubscribed, still correct);
 # lowering memory below a tool's own budget (glnexus --mem-gbytes) can get it killed.
+#
+# The rows below are active. They give the tasks that take seconds or a few minutes on a whole
+# genome (five minutes at most as the mean of 864 genomes at 20 to 30x) a limit of one hour in
+# the place of the site default (TASK_TIME_MINUTES, three days). Two reasons: SLURM's backfill
+# starts a job with a short limit in gaps a three-day job waits behind, and a job that hangs
+# (seen on a shared file system: a two-second task asleep until its limit) is ended after an hour
+# and run again, not after three days. A task that does need longer is retried with twice the
+# limit inside the run (docs/guide/06-running.md, "Resource escalation"). Remove or raise a row
+# for deeper genomes; the examples after them are comments.
 task	cpu	memory	time	partition	constraint
+ugc_wgw_manifest_write	-	-	1:00:00	-	-
+ugc_wgw_liftover_unreliable	-	-	1:00:00	-	-
+ugc_wgw_reliable_regions	-	-	1:00:00	-	-
+ugc_wgw_chrom_coverage	-	-	1:00:00	-	-
+ugc_wgw_vcf_finish	-	-	1:00:00	-	-
+ugc_wgw_asm_call_spectra	-	-	1:00:00	-	-
+ugc_wgw_assembly_contig_qc	-	-	1:00:00	-	-
+ugc_wgw_asm_concordance	-	-	1:00:00	-	-
+ugc_wgw_gfatools_gfa2fa	-	-	1:00:00	-	-
+ugc_wgw_haplogrep	-	-	1:00:00	-	-
+ugc_wgw_mito_collapse	-	-	1:00:00	-	-
+ugc_wgw_methbat_deconvolve	-	-	1:00:00	-	-
+ugc_wgw_methbat_profile_bg	-	-	1:00:00	-	-
+ugc_wgw_methbat_report	-	-	1:00:00	-	-
+ugc_wgw_kanpig_plup	-	-	1:00:00	-	-
+ugc_wgw_kanpig_gt	-	-	1:00:00	-	-
+ugc_wgw_bcftools_slice	-	-	1:00:00	-	-
+ugc_wgw_tr_locus_stats	-	-	1:00:00	-	-
+index_input_bam	-	-	1:00:00	-	-
+samtools_fasta	-	-	1:00:00	-	-
+consolidate_stats	-	-	1:00:00	-	-
+sv_stats	-	-	1:00:00	-	-
+methbat_profile	-	-	1:00:00	-	-
+pbjam_bam_stats	-	-	1:00:00	-	-
+kivvi_kiv2	-	-	1:00:00	-	-
+kivvi_d4z4	-	-	1:00:00	-	-
+bcftools_stats_roh_small_variants	-	-	1:00:00	-	-
+mitorsaw	-	-	1:00:00	-	-
+pbstarphase_diplotype	-	-	1:00:00	-	-
+pbsamoa_merge	-	-	1:00:00	-	-
 #deepvariant_call_variants_cpu	48	-	-	-	-
 #ugc_wgw_hifiasm_assemble	-	-	2-00:00:00	fat	-
 #glnexus	-	200G	-	-	-

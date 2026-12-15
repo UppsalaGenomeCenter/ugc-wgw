@@ -64,10 +64,10 @@ task ugc_wgw_cactus_chrom_construct {
       description: "The reference genome's name in the graph"
     }
     cpu: {
-      description: "Cores (--maxCores, --mgCores); minigraph's construction keeps one or two busy"
+      description: "Cores (--maxCores, --mgCores); the minigraph of Cactus 4.0.0 keeps three to five busy on most chromosomes, under two on chr21"
     }
     mem_gb: {
-      description: "Memory (GB): the task's request, Toil's limit (--maxMemory) and, since 0.29.1, the construction job's own request (--mgMemory) in the place of Cactus's estimate; 3.8 GB measured for 200 chr20 haplotypes"
+      description: "Memory (GB): the task's request, Toil's limit (--maxMemory) and, since 0.29.1, the construction job's own request (--mgMemory) in the place of Cactus's estimate; 24 GB the highest of 24 chromosomes at 100 members under Cactus 4.0.0 (chr21)"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"
@@ -83,8 +83,8 @@ task ugc_wgw_cactus_chrom_construct {
     String split_root
     Array[String] construct_genomes = []
     String reference = "GRCh38"
-    Int cpu = 4
-    Int mem_gb = 32
+    Int cpu = 16
+    Int mem_gb = 48
     RuntimeAttributes runtime_attributes
   }
 

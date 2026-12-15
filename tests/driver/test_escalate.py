@@ -126,7 +126,7 @@ class EscalateTest(unittest.TestCase):
             {"message": "failed task will be retried", "source": SRC, "timestamp": 3.0, "level": "ERROR"},
             self.in_run("time", 240, 480, 4.0, 3.1),
             self.in_run("memory", 40 * G, 80 * G, 2.0, 3.2),
-            {"message": "done", "source": SRC, "timestamp": 100.0, "level": "NOTICE"}])
+            {"message": "done", "source": SRC, "timestamp": 3.1 + 300 * 60, "level": "NOTICE"}])   # the last try: 300 min, more than the 240 it had
         from ugc_wgw import wdllog
         from ugc_wgw.layout import run_files
         (stat,), _ = wdllog.parse_workflow_log(run_files(run.run_path).workflow_log_json)
@@ -170,6 +170,49 @@ class EscalateTest(unittest.TestCase):
         self.assertEqual(json.loads(env[escalate.ESCALATION_ENV]),
                          {"ugc_wgw_dipcall": {"memory_min": 64 * G, "time_min": 480},
                           "ugc_wgw_pav": {"memory_factor": 2.0, "memory_min": 100 * G}})
+
+    def test_a_task_that_hung_does_not_teach_its_doubled_time(self):
+        """Killed at its limit, done in minutes when started again: the limit was not what it lacked."""
+        db = DB(self.cfg.db_path)
+        events = Events(db, self.cfg.logs_dir / "events.jsonl")
+        run = run_record(self.tmp, 1, status="success")
+        setup = {"message": "task setup", "name": "ugc_wgw_pav", "source": SRC, "timestamp": 0.0, "level": "NOTICE"}
+        retry = {"message": "failed task will be retried", "source": SRC, "timestamp": 3600.0, "level": "ERROR"}
+
+        def log(done_after_min: float, memory: bool = False) -> None:
+            write_log(run.run_path, [setup, retry, self.in_run("time", 60, 120, 2.0, 3600.0)]
+                      + ([self.in_run("memory", 40 * G, 80 * G, 2.0, 3600.0)] if memory else [])
+                      + [{"message": "done", "source": SRC, "timestamp": 3600.0 + done_after_min * 60, "level": "NOTICE"}])
+
+        log(12)                                                           # asleep for an hour, then 12 minutes of work
+        self.assertEqual(escalate.learn(self.cfg, events, run), [])
+        self.assertEqual(escalate.load_learned(self.cfg), {})
+        note = [json.loads(l) for l in (self.cfg.logs_dir / "events.jsonl").read_text().splitlines()
+                if json.loads(l)["event"] == "resources.not_learned"][-1]
+        self.assertIn("ugc_wgw_pav time_minutes 120: the try that finished took 12 min, under the 60 min limit", note["detail"]["notes"][0])
+        log(12, memory=True)                                              # memory raised in the same run is learned as before
+        self.assertEqual(escalate.learn(self.cfg, events, run), ["ugc_wgw_pav memory 85899345920"])
+        self.assertNotIn("time_minutes", escalate.load_learned(self.cfg)["ugc_wgw_pav"])
+        log(44)                                                           # under three quarters of the old limit: still not
+        self.assertEqual(escalate.learn(self.cfg, events, run), [])
+        log(46)                                                           # a slow task: it needed what it was given
+        self.assertEqual(escalate.learn(self.cfg, events, run), ["ugc_wgw_pav time_minutes 120"])
+        self.assertEqual(escalate.load_learned(self.cfg)["ugc_wgw_pav"]["time_minutes"], 120)
+        db.close()
+
+    def test_forget(self):
+        escalate.save_learned(self.cfg, {"ugc_wgw_pav": {"time_minutes": 480, "memory": 80 * G, "run_id": "r"},
+                                         "ugc_wgw_dipcall": {"time_minutes": 240}})
+        gone, unknown = escalate.forget(self.cfg, None, ["ugc_wgw_pav", "nothing_of_the_kind"])
+        self.assertEqual((gone, unknown), ([f"ugc_wgw_pav (time_minutes 480, memory {80 * G})"], ["nothing_of_the_kind"]))
+        self.assertEqual(sorted(escalate.load_learned(self.cfg)), ["ugc_wgw_dipcall"])
+        from .helpers import run_cli
+        code, _, err = run_cli(["--project", str(self.cfg.project_dir), "resources", "--forget", "ugc_wgw_dipcall"])
+        self.assertEqual((code, escalate.load_learned(self.cfg)), (0, {}))
+        self.assertIn("forgotten: ugc_wgw_dipcall (time_minutes 240)", err)
+        code, _, err = run_cli(["--project", str(self.cfg.project_dir), "resources", "--forget", "ugc_wgw_dipcall"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("nothing learned for ugc_wgw_dipcall", err)
 
     def test_learn_from_finished_escalated_tasks_only(self):
         db = DB(self.cfg.db_path)

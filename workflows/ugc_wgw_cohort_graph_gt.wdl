@@ -159,7 +159,7 @@ workflow ugc_wgw_cohort_graph_gt {
     Int plup_mem_gb = 16
     Int gt_threads = 4
     Int gt_mem_gb = 8
-    Int join_mem_gb = 8
+    Int join_mem_gb = 16
 
     File ref_map_file
     String ugc_wgw_container_registry

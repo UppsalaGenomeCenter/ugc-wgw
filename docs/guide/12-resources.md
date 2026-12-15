@@ -71,6 +71,17 @@ to start reads it (every task launch re-reads the file when it changed).
 `examples/resources.tsv` is a complete policy for one cluster, explained
 below under "A worked policy".
 
+Since 1.0.0 the file the installer writes is not empty: thirty tasks
+that take seconds or a few minutes on a whole genome (the mean of 864
+genomes is five minutes at most) get a limit of one hour in the place
+of the site default of three days. A short limit lets SLURM's backfill
+start them in gaps, and it bounds a job that hangs: on a shared file
+system a handful of two-second tasks slept to the three-day limit, and
+a task that ends at its limit is run again with twice the limit inside
+the run (chapter 06). Raise or remove a row for much deeper genomes. An
+install from before 1.0.0 keeps its own file; the rows are in
+`<prefix>/versions/<v>/code/backends/hpc/resources.tsv.example` to copy.
+
 ```
 task	cpu	memory	time	partition	constraint
 deepvariant_call_variants_cpu	48	-	-	-	-
@@ -267,7 +278,7 @@ in `singleton`, `upstream` and `assembly`, all from one image of ours
 | Task | When | Default request | What it does |
 |---|---|---|---|
 | `ugc_wgw_pbalign_align` (`ugc_wgw_pbweave_align` before 0.27.0) | `aligner: pbalign` | 24 cores, 96 GiB | Builds the reference index (17 s and 10 GB for GRCh38), aligns all read files of the sample and sorts, in one task: no chunks, no merge. The sort is in memory up to the request less a margin, then spills to `TMPDIR` (the node's scratch when the site has one). Kinetics and an input's phase tags are removed in a second pass. |
-| `ugc_wgw_pbhifiasm_assemble` | `assembler: pbhifiasm` | `hifiasm_threads` (48), `hifiasm_mem_gb` (288) | pbhifiasm in the place of hifiasm, same outputs; about half its threads were busy on chr20 reads. PacBio's figures for a genome: 78 GiB at 60 Gb of reads, 115 GiB at 90 Gb, minutes on 64 cores. A row for `ugc_wgw_hifiasm_assemble` in `resources.tsv` does not match it: give it its own. |
+| `ugc_wgw_pbhifiasm_assemble` | `assembler: pbhifiasm` | `hifiasm_threads` (48), `hifiasm_mem_gb` (192) | pbhifiasm in the place of hifiasm, same outputs; about half its threads were busy on chr20 reads. PacBio's figures for a genome: 78 GiB at 60 Gb of reads, 115 GiB at 90 Gb, minutes on 64 cores. A row for `ugc_wgw_hifiasm_assemble` in `resources.tsv` does not match it: give it its own. |
 | `ugc_wgw_pbdv_call_gpu` | `deepvariant: pbdv` | 16 cores, 64 GiB, 1 GPU | pbdv with its networks on the GPU; `make_examples` stays on the cores. |
 | `ugc_wgw_pbdv_call_cpu` | `deepvariant: pbdv-cpu` | 32 cores, 64 GiB | The same on CPUs alone. |
 
@@ -338,6 +349,13 @@ chr20, SV sets at F1 0.98 inside, TRGT allele lengths identical at 99.0
 to 99.2% of the loci. The fix concerns reads that fit two places
 exactly equally, which are rare on GRCh38; the reads the two aligners
 place differently are the ones without a confident place under either.
+
+Release 20261204 changes no record: on the chr20 reads of HG003 every
+primary alignment on GRCh38 has the contig, position and mapping
+quality 20261201b gave it, and so does every record on the sample's own
+assembly. pbalign is a little faster (8.5 s against 9.8 s for those
+reads on the assembly), and the assembly's read alignment loses its two
+tag passes (chapter 15).
 The two tasks took 29 s and 40 s per chr20 sample this time.
 
 ## A worked policy
@@ -373,7 +391,7 @@ per task). What it does and why:
   the queue for two minutes of work. The rows set limits at about three
   times the observed maximum; the catch-all `*` row (first, so that named
   rows override it) gives every small task two hours.
-- **Assembly on standard nodes.** hifiasm asks 48 cores and 288 GB, a whole
+- **Assembly on standard nodes.** hifiasm asked 48 cores and 288 GB then (192 since 1.0.0), a whole
   standard node, and peaked at 81 GB; the `fat` partition is for outliers.
 - **Assembly calling and the pangenome.** Time rows only, from the chr20
   smoke on the cluster (PAV 29 minutes, dipcall 5, the genome-wide split 57
@@ -403,7 +421,7 @@ ugc-wgw resources --json
 # resources: cpu_max=48 memory_max=375G policy=/proj/ugc/resources.tsv (2 rows) deepvariant=cpu
 task                           stages              declared    cpu         memory  time                 partition     ...
 deepvariant_call_variants_cpu  singleton,upstream  64 / 28G    48 (clamp)  28G     3-00:00:00           core
-ugc_wgw_hifiasm_assemble           assembly            48 / 288G   48          288G    2-00:00:00 (policy)  fat (policy)
+ugc_wgw_hifiasm_assemble           assembly            48 / 192G   48          192G    2-00:00:00 (policy)  fat (policy)
 ```
 
 `(clamp)` marks a site cap, `(policy)` a row; the `rules` column names the
@@ -448,6 +466,21 @@ every project of the install; paste the rows you want to keep. The learned
 store is per project and never lowers a request; memory learned at the site
 cap says that a row with a larger partition is needed, which no escalation
 can supply.
+
+Two things keep the store honest. A raised wall time is remembered only
+when the try that finished took at least three quarters of the limit it
+replaced: a task that hung and was killed at its limit finishes in
+minutes the second time, and its doubled limit would only make the next
+such task wait twice as long (the event `resources.not_learned` records
+what was left out; a raised memory is always remembered). And a value
+that should not be there is removed with
+
+```bash
+ugc-wgw resources --forget <task>
+```
+
+(repeatable; the task starts at its policy value again), not while a
+`submit` of the project is running: the loop writes the same file.
 
 ## Finding the right numbers
 

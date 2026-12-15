@@ -1385,7 +1385,7 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertEqual(cd["warnings"], [])
         # the assembly metrics are distributions with a direction; the member rows carry the karyotype
         self.assertEqual(cd["distributions"]["asm_reliable_fraction"]["values"], {"S1": 0.9139, "S2": 0.9139})
-        self.assertEqual((cd["distributions"]["asm_flagger_non_hap"]["direction"], cd["distributions"]["asm_flagger_non_hap"]["threshold"]), ("max", 10.0))
+        self.assertEqual((cd["distributions"]["asm_flagger_non_hap"]["direction"], cd["distributions"]["asm_flagger_non_hap"]["threshold"]), ("max", 5.0))
         self.assertEqual(cd["distributions"]["asm_flagger_non_hap"]["beyond_threshold"], [])
         self.assertEqual(cd["distributions"]["asm_dipcall_hethom"]["values"]["S1"], 1.933)
         self.assertEqual(cd["sex"]["karyotype"], {"unknown": 2})

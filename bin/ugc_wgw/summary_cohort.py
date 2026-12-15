@@ -349,7 +349,7 @@ def graph_gt_members(rows: list[dict[str, str]], thr: dict[str, float]) -> dict[
     """cohort_graph_gt's member table for the digest: every member's row, the cohort's median call rate, and the
     members whose share of uncalled sites is more than `graph_gt_missing_excess_max` above the median's
     (`graph_gt_missing_rate`, advisory: low depth, another sample type, or a member far from the graph's members)."""
-    excess = float(thr.get("graph_gt_missing_excess_max", 0.05))
+    excess = float(thr.get("graph_gt_missing_excess_max", 0.03))
     kept: list[dict[str, object]] = []
     rates: list[float] = []
     for r in rows:
@@ -452,7 +452,7 @@ def _graph_gt_html(entry: dict[str, object], thr: dict[str, float], link) -> str
         if flagged:
             body += ("<p class='warn'><code>graph_gt_missing_rate</code>: " + ", ".join(link(sid) for sid in flagged[:30])
                      + (f" and {len(flagged) - 30} more" if len(flagged) > 30 else "") + ". Their share of uncalled sites is more than "
-                     + _esc(sv.fmt(float(thr.get('graph_gt_missing_excess_max', 0.05)) * 100, 0)) + " points above the cohort's median: low depth, "
+                     + _esc(sv.fmt(float(thr.get('graph_gt_missing_excess_max', 0.03)) * 100, 0)) + " points above the cohort's median: low depth, "
                      "another kind of sample, or a genome far from the graph's members. Advisory; no pass list reads it.</p>")
         trows = [[link(str(r.get("sample_id"))), r.get("sex") or "–", "yes" if r.get("reads") else "no", "yes" if r.get("in_graph") else "no",
                   _pct(float(r["call_rate"]) * 100) if isinstance(r.get("call_rate"), (int, float)) else "–",  # type: ignore[arg-type]

@@ -58,7 +58,7 @@ task ugc_wgw_pangenome_names {
       description: "Memory (GB) per 100 Mb of chromosome length"
     }
     chrom_mem_gb_per_gb: {
-      description: "Memory (GB) per Gb of haplotype sequence in a chromosome's graph, on top of 32 GB, for the align task (cactus_consolidated peaked at 33, 55 and 145 GiB for 2.6, 12 and 24 Gb of chr20 haplotypes, the last on 48 cores, the others on 16; 0 leaves the other two rules)"
+      description: "Memory (GB) per Gb of haplotype sequence in a chromosome's graph, on top of 32 GB, for the align task (under Cactus 4.0.0 the largest command used 68 GiB for the 50 Gb of chr1 haplotypes of 100 members and 22 GiB for chr20's 13 Gb; under 3.3.0, when the rule was 8, it peaked at 96 GiB on chr1; 0 leaves the other two rules)"
     }
     chrom_join_mem_gb_per_gb: {
       description: "Memory (GB) per Gb of haplotype sequence, on top of 16 GB, for the join task (its largest step, vg convert, took 4, 17 and 36 GiB for the same three cohorts)"
@@ -79,7 +79,7 @@ task ugc_wgw_pangenome_names {
     Array[String] chromosomes
     Int chrom_mem_gb_floor = 64
     Int chrom_mem_gb_per_100mb = 32
-    Int chrom_mem_gb_per_gb = 8
+    Int chrom_mem_gb_per_gb = 3
     Int chrom_join_mem_gb_per_gb = 2
     Int? construct_members
     RuntimeAttributes runtime_attributes

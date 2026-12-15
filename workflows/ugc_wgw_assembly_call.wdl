@@ -195,12 +195,12 @@ workflow ugc_wgw_assembly_call {
     File? read_small_variant_vcf_index
     File? flagger_bed
     Int align_threads = 16
-    Int align_mem_gb = 32
+    Int align_mem_gb = 40
     Int dipcall_threads = 8
-    Int dipcall_mem_gb = 48
+    Int dipcall_mem_gb = 64
     Int pav_threads = 8
     Int pav_align_threads = 4
-    Int pav_mem_gb = 40
+    Int pav_mem_gb = 80
     Float chrx_min_fraction = 0.5
     Float chry_min_fraction = 0.1
     File ref_map_file

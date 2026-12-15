@@ -43,7 +43,7 @@ task ugc_wgw_pav {
       description: "Threads of each align_map job (the profile's set-threads; PAV's default is 4). Both haplotypes align at once when threads allows"
     }
     mem_gb: {
-      description: "Memory (GB): about 16 GB per concurrent align_map against GRCh38 (the asm20 index), plus headroom"
+      description: "Memory (GB): about 16 GB per concurrent align_map against GRCh38 (the asm20 index), plus headroom; 40 GB failed on whole genomes at 8 cores (42 GB used), 79 GB the highest of 861 at 16 cores"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"
@@ -58,7 +58,7 @@ task ugc_wgw_pav {
     Boolean trio
     Int threads = 8
     Int align_threads = 4
-    Int mem_gb = 40
+    Int mem_gb = 80
     RuntimeAttributes runtime_attributes
   }
 

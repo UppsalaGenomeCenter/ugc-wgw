@@ -40,13 +40,13 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
     "mapped_read_percent_min": 95.0,  # mapped reads (%) below which the sample fails
     "read_quality_median_min": 25.0,  # median read quality (Phred) below which the sample fails
     # assembly (docs/design/assembly-v2.md §8): permissive placeholders, set from the per-sample pilot
-    "asm_flagger_err_pct_max": 10.0,      # Flagger Err + Dup + Col (% of the assembly) above which the assembly fails
-    "asm_hap_length_min": 2.5e9,          # a haplotype's total length (bp) below which the assembly fails
-    "asm_hap_length_max": 3.5e9,          # ... or above which
-    "asm_reliable_fraction_min": 0.5,     # reliable.bed as a fraction of the reference below which the assembly fails
-    "asm_het_loss_max": 0.2,              # het-loss rate (read hets the assembly calls hom or not at all) above which it fails
+    "asm_flagger_err_pct_max": 5.0,       # Flagger Err + Dup + Col (% of the assembly) above which the assembly fails
+    "asm_hap_length_min": 2.7e9,          # a haplotype's total length (bp) below which the assembly fails
+    "asm_hap_length_max": 3.2e9,          # ... or above which
+    "asm_reliable_fraction_min": 0.80,    # reliable.bed as a fraction of the reference below which the assembly fails
+    "asm_het_loss_max": 0.10,             # het-loss rate (read hets the assembly calls hom or not at all) above which it fails
     "asm_switch_error_max": 0.05,         # yak trioeval switch-error rate above which a trio-binned haplotype fails
-    "asm_genotype_concordance_min": 0.90, # genotype concordance with the sample's read-based SNVs below which the assembly fails (a swap scores 0.5-0.7)
+    "asm_genotype_concordance_min": 0.98, # genotype concordance with the sample's read-based SNVs below which the assembly fails (a swap scores 0.5-0.7)
     "pg_member_call_rate_min": 0.0,       # an absolute floor for a member's call rate in the pangenome VCF (0: none; the cohort page lists the low outliers of the cohort itself)
     "mito_unexplained_max": 0.02,         # mitorsaw's unexplained fingerprint fraction above which the sample warns (mitorsaw's own passing criterion)
     # identity (cohort_qc, somalier relatedness: ~1 duplicate, ~0.5 parent-child or siblings, ~0.25 second degree)
@@ -60,7 +60,7 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
     "tr_outlier_count_mad_max": 3.0,      # a member's expansion outliers at ordinary loci (cohort_tr) beyond median + this many scaled MADs across the cohort warns `tr_outlier_count_high`
     "cell_composition_mad_max": 4.0,      # a member's distance from the cohort's median cell-type composition (cohort_methyl's deconvolution)
                                           # beyond median + this many scaled MADs warns `cell_composition_outlier` ...
-    "graph_gt_missing_excess_max": 0.05,  # cohort_graph_gt: a member whose share of uncalled sites is more than this above the cohort's
+    "graph_gt_missing_excess_max": 0.03,  # cohort_graph_gt: a member whose share of uncalled sites is more than this above the cohort's
                                           # median warns `graph_gt_missing_rate` on the cohort page (advisory)
     "cell_composition_distance_min": 0.25,  # ... and at least this far (total variation distance, 0 to 1): ordinary blood differs by 0.1 to 0.2
     "methyl_events_mad_max": 3.0,         # a member's methylation events (cohort_methyl) beyond median + this many MADs across the cohort warns `methyl_outlier`

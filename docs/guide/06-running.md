@@ -303,6 +303,14 @@ shows learned values as `(learned)` and prints them as rows of the site
 policy with `--learned`, for promotion to every project (chapter 12). The
 learned store is per project; a new project starts without it.
 
+A wall time is learned only when the try that finished needed it. A task
+that hung (its processes asleep, nothing written) is killed at its limit
+like a slow one, and then finishes in minutes: when the try that finished
+took less than three quarters of the limit that was raised, the raised
+limit is not remembered, and the event `resources.not_learned` in
+`logs/events.jsonl` says so. Otherwise every task that once hung would
+make the next one wait twice as long.
+
 How the driver reads a finished miniwdl process, in order: `run.json` with
 `outputs` and an existing `outputs.json` and exit 0 is success; `run.json` with
 `error`, or an `error.json`, is a failure with the error class and message taken

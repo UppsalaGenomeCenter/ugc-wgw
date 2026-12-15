@@ -36,7 +36,8 @@ class BuildContext:
         run = self.db.latest_success(subject_type, subject_id, stage, None if self.any_version else self.ugc_wgw_version)
         if run is None:
             raise MissingOutputError(subject_type, subject_id, stage, None, "*")
-        outs = Outputs.load(run)
+        # the files under their earliest names: a replayed prerequisite must not change the next stage's cache keys
+        outs = Outputs.load(run).stable()
         triple = {"sample_id" if subject_type == "sample" else "cohort_id": subject_id,
                   "stage": stage, "ugc_wgw_version": run.ugc_wgw_version, "run_id": run.run_id}
         if triple not in self.member_runs:
@@ -49,7 +50,7 @@ class BuildContext:
         run = self.db.latest_success(subject_type, subject_id, stage, None)
         if run is None:
             return None
-        outs = Outputs.load(run)
+        outs = Outputs.load(run).stable()
         triple = {"sample_id" if subject_type == "sample" else "cohort_id": subject_id,
                   "stage": stage, "ugc_wgw_version": run.ugc_wgw_version, "run_id": run.run_id}
         if triple not in self.member_runs:

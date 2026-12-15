@@ -27,9 +27,9 @@ Reading the tables:
 | task | cpu | memory | stages | notes |
 |---|---|---|---|---|
 | `deepvariant_call_variants_cpu` | 64 | 28G | singleton, upstream | cpu from workflow input default; memory from input default |
-| `ugc_wgw_hifiasm_assemble` | 48 | 288G | assembly | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads |
-| `ugc_wgw_pbhifiasm_assemble` | 48 | 288G | assembly | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads |
 | `run_parabricks_deepvariant` | 48 | 192G | singleton, upstream | cpu from input default; memory from input default; command uses threads; gpu |
+| `ugc_wgw_hifiasm_assemble` | 48 | 192G | assembly | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads |
+| `ugc_wgw_pbhifiasm_assemble` | 48 | 192G | assembly | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads |
 | `pbmm2_align_wgs` | 32 | 64G | singleton, upstream | cpu from input default; memory from input default; command uses threads |
 | `ugc_wgw_flagger_align` | 32 | 64G | assembly | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads |
 | `ugc_wgw_pbalign_align_asm` | 32 | 64G | assembly | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads; command uses mem |
@@ -42,18 +42,20 @@ Reading the tables:
 | `ugc_wgw_yak_count` | 24 | - | assembly | cpu from workflow input default; cpu input: yak_threads; memory: "~{mem_gb} GiB" where mem_gb = yak_mem_gb_used = select_first([yak_mem_gb, if low_depth then 70 else 50]); command uses threads |
 | `hiphase` | 16 | 96G | singleton, downstream | cpu from input default; memory from input default; command uses threads |
 | `ugc_wgw_cactus_split` | 16 | 64G | cohort_pangenome | cpu from workflow input default; cpu input: split_cpu; memory from workflow input default; memory input: split_mem_gb; command uses threads; command uses mem |
+| `ugc_wgw_dipcall` | 16 | 64G | assembly_call | cpu from workflow input default; cpu input: dipcall_threads; memory from workflow input default; memory input: dipcall_mem_gb |
 | `ugc_wgw_pbdv_call_gpu` | 16 | 64G | singleton, upstream | cpu from input default; memory from input default; command uses threads; gpu |
-| `ugc_wgw_dipcall` | 16 | 48G | assembly_call | cpu from workflow input default; cpu input: dipcall_threads; memory from workflow input default; memory input: dipcall_mem_gb |
+| `ugc_wgw_cactus_chrom_construct` | 16 | 48G | cohort_pangenome | cpu from workflow input default; cpu input: construct_cpu; memory from workflow input default; memory input: construct_mem_gb; command uses threads; command uses mem |
+| `ugc_wgw_minimap2_align_asm` | 16 | 40G | assembly_call | cpu from workflow input default; cpu input: align_threads; memory from workflow input default; memory input: align_mem_gb; command uses threads |
 | `index_input_bam` | 16 | 32G | singleton, upstream | cpu from input default; memory from input default; command uses threads |
 | `trgt_genotype` | 16 | 32G | singleton, downstream | cpu from input default; memory from input default; command uses threads; command uses mem |
-| `ugc_wgw_flagger_hmm` | 16 | 32G | assembly | cpu from workflow input default; cpu input: flagger_threads; memory from workflow input default; memory input: flagger_mem_gb; command uses threads |
-| `ugc_wgw_minimap2_align_asm` | 16 | 32G | assembly_call | cpu from workflow input default; cpu input: align_threads; memory from workflow input default; memory input: align_mem_gb; command uses threads |
 | `samtools_fasta` | 16 | 16G | assembly | cpu from input default; memory from input default; command uses threads |
+| `ugc_wgw_flagger_hmm` | 16 | 16G | assembly | cpu from workflow input default; cpu input: flagger_threads; memory from workflow input default; memory input: flagger_mem_gb; command uses threads |
 | `ugc_wgw_bcftools_split` | 16 | - | cohort_call | cpu from workflow input default; cpu input: split_threads; memory: "~{mem_gb} GiB" where mem_gb = split_mem = select_first([split_mem_gb, 8 + ceil(n_samples * 0.005 * split_threads)]); memory scales with N; command uses threads |
 | `ugc_wgw_cactus_chrom_align` | 16 | - | cohort_pangenome | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem_gb} GiB" where mem_gb = chrom_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_mem_gb[chrom]; command uses threads; command uses mem |
 | `ugc_wgw_cactus_chrom_join` | 16 | - | cohort_pangenome | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem_gb} GiB" where mem_gb = chrom_join_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_join_mem_gb[chrom]; command uses threads; command uses mem |
 | `ugc_wgw_cactus_chrom_join_full` | 16 | - | cohort_pangenome | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem_gb} GiB" where mem_gb = chrom_join_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_join_mem_gb[chrom]; command uses threads; command uses mem |
 | `ugc_wgw_cactus_chrom_map` | 16 | - | cohort_pangenome | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem} GiB" where cpu = chrom_cpu = 16; map_cores = chrom_map_cores = 4; mem = select_first([mem_gb, 10 * (cpu / map_cores) + 16]); command uses threads; command uses mem |
+| `ugc_wgw_pav` | 8 | 80G | assembly_call | cpu from workflow input default; cpu input: pav_threads; memory from workflow input default; memory input: pav_mem_gb; command uses threads |
 
 ## ugc_wgw_singleton
 
@@ -284,7 +286,7 @@ Reading the tables:
 | `ugc_wgw_graph_gt_sites` | 2 | 4G | memory from input default | `workflows/ugc_wgw/graph_gt/cohort.wdl:7` |
 | `ugc_wgw_kanpig_plup` | 8 | 16G | cpu from workflow input default; cpu input: plup_threads; memory from workflow input default; memory input: plup_mem_gb; command uses threads | `workflows/ugc_wgw/graph_gt/cohort.wdl:288` |
 | `ugc_wgw_kanpig_gt` | 4 | 8G | cpu from workflow input default; cpu input: gt_threads; memory from workflow input default; memory input: gt_mem_gb; command uses threads | `workflows/ugc_wgw/graph_gt/cohort.wdl:387` |
-| `ugc_wgw_graph_gt_join` | 1 | 8G | memory from workflow input default; memory input: join_mem_gb | `workflows/ugc_wgw/graph_gt/cohort.wdl:530` |
+| `ugc_wgw_graph_gt_join` | 1 | 16G | memory from workflow input default; memory input: join_mem_gb | `workflows/ugc_wgw/graph_gt/cohort.wdl:530` |
 | `ugc_wgw_graph_gt_gather` | 1 | 4G | memory from input default | `workflows/ugc_wgw/graph_gt/cohort.wdl:843` |
 
 ## ugc_wgw_assembly
@@ -298,14 +300,14 @@ Reading the tables:
 | `samtools_fasta` | 16 | 16G | cpu from input default; memory from input default; command uses threads | `vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/tasks/samtools.wdl:83` |
 | `ugc_wgw_yak_count` | 24 | - | cpu from workflow input default; cpu input: yak_threads; memory: "~{mem_gb} GiB" where mem_gb = yak_mem_gb_used = select_first([yak_mem_gb, if low_depth then 70 else 50]); command uses threads | `workflows/ugc_wgw/assembly/yak.wdl:9` |
 | `ugc_wgw_fail` | 1 | 1G | - | `workflows/ugc_wgw/fail.wdl:7` |
-| `ugc_wgw_pbhifiasm_assemble` | 48 | 288G | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads | `workflows/ugc_wgw/pblab/pblab.wdl:407` |
-| `ugc_wgw_hifiasm_assemble` | 48 | 288G | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/hifiasm.wdl:9` |
+| `ugc_wgw_pbhifiasm_assemble` | 48 | 192G | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads | `workflows/ugc_wgw/pblab/pblab.wdl:407` |
+| `ugc_wgw_hifiasm_assemble` | 48 | 192G | cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/hifiasm.wdl:9` |
 | `ugc_wgw_gfatools_gfa2fa` | 2 | 4G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/gfatools.wdl:9` |
 | `ugc_wgw_flagger_align` | 32 | 64G | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:7` |
 | `ugc_wgw_pbalign_align_asm` | 32 | 64G | cpu from workflow input default; cpu input: flagger_align_threads; memory from workflow input default; memory input: flagger_align_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pblab/pblab.wdl:523` |
-| `ugc_wgw_flagger_correct_bam` | 8 | 16G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:116` |
-| `ugc_wgw_flagger_hmm` | 16 | 32G | cpu from workflow input default; cpu input: flagger_threads; memory from workflow input default; memory input: flagger_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:208` |
-| `ugc_wgw_assembly_contig_qc` | 2 | 8G | cpu from input default; memory from input default | `workflows/ugc_wgw/assembly/contig_qc.wdl:7` |
+| `ugc_wgw_flagger_correct_bam` | 8 | 4G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:116` |
+| `ugc_wgw_flagger_hmm` | 16 | 16G | cpu from workflow input default; cpu input: flagger_threads; memory from workflow input default; memory input: flagger_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/flagger.wdl:208` |
+| `ugc_wgw_assembly_contig_qc` | 2 | 4G | cpu from input default; memory from input default | `workflows/ugc_wgw/assembly/contig_qc.wdl:7` |
 | `ugc_wgw_yak_trioeval` | 8 | 48G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/yak.wdl:82` |
 
 ## ugc_wgw_assembly_call
@@ -315,15 +317,15 @@ Reading the tables:
 | task | cpu | memory | notes | source |
 |---|---|---|---|---|
 | `ugc_wgw_manifest_write` | 1 | 1G | - | `workflows/ugc_wgw/provenance.wdl:9` |
-| `ugc_wgw_minimap2_align_asm` | 16 | 32G | cpu from workflow input default; cpu input: align_threads; memory from workflow input default; memory input: align_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/align_asm.wdl:7` |
-| `ugc_wgw_chrom_coverage` | 2 | 8G | cpu from input default; memory from input default | `workflows/ugc_wgw/assembly/chrom_coverage.wdl:7` |
-| `ugc_wgw_dipcall` | 16 | 48G | cpu from workflow input default; cpu input: dipcall_threads; memory from workflow input default; memory input: dipcall_mem_gb | `workflows/ugc_wgw/assembly/dipcall.wdl:7` |
-| `ugc_wgw_pav` | 8 | 40G | cpu from workflow input default; cpu input: pav_threads; memory from workflow input default; memory input: pav_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/pav.wdl:7` |
-| `ugc_wgw_liftover_unreliable` | 2 | 8G | - | `workflows/ugc_wgw/assembly/masking.wdl:7` |
+| `ugc_wgw_minimap2_align_asm` | 16 | 40G | cpu from workflow input default; cpu input: align_threads; memory from workflow input default; memory input: align_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/align_asm.wdl:7` |
+| `ugc_wgw_chrom_coverage` | 2 | 4G | cpu from input default; memory from input default | `workflows/ugc_wgw/assembly/chrom_coverage.wdl:7` |
+| `ugc_wgw_dipcall` | 16 | 64G | cpu from workflow input default; cpu input: dipcall_threads; memory from workflow input default; memory input: dipcall_mem_gb | `workflows/ugc_wgw/assembly/dipcall.wdl:7` |
+| `ugc_wgw_pav` | 8 | 80G | cpu from workflow input default; cpu input: pav_threads; memory from workflow input default; memory input: pav_mem_gb; command uses threads | `workflows/ugc_wgw/assembly/pav.wdl:7` |
+| `ugc_wgw_liftover_unreliable` | 2 | 4G | - | `workflows/ugc_wgw/assembly/masking.wdl:7` |
 | `ugc_wgw_reliable_regions` | 1 | 4G | - | `workflows/ugc_wgw/assembly/masking.wdl:93` |
-| `ugc_wgw_vcf_finish` | 4 | 8G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/vcf_finish.wdl:7` |
+| `ugc_wgw_vcf_finish` | 4 | 4G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/assembly/vcf_finish.wdl:7` |
 | `ugc_wgw_asm_call_spectra` | 1 | 4G | - | `workflows/ugc_wgw/assembly/call_spectra.wdl:7` |
-| `ugc_wgw_asm_concordance` | 2 | 8G | - | `workflows/ugc_wgw/assembly/concordance.wdl:7` |
+| `ugc_wgw_asm_concordance` | 2 | 4G | - | `workflows/ugc_wgw/assembly/concordance.wdl:7` |
 
 ## ugc_wgw_cohort_pangenome
 
@@ -338,7 +340,7 @@ Reading the tables:
 | `ugc_wgw_cactus_refgraph` | 8 | 16G | cpu from input default; memory from input default; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_map.wdl:7` |
 | `ugc_wgw_cactus_map` | 8 | - | cpu from workflow input default; cpu input: split_map_cores; memory: "~{mem} GiB" where hap_fastas = [hap1_fastas[i], hap2_fastas[i]]; mem = select_first([mem_gb, ceil(size(hap_fastas, "GB") * 15 + 60)]); mem_gb = map_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_map.wdl:81` |
 | `ugc_wgw_cactus_split` | 16 | 64G | cpu from workflow input default; cpu input: split_cpu; memory from workflow input default; memory input: split_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_split.wdl:7` |
-| `ugc_wgw_cactus_chrom_construct` | 4 | 32G | cpu from workflow input default; cpu input: construct_cpu; memory from workflow input default; memory input: construct_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:13` |
+| `ugc_wgw_cactus_chrom_construct` | 16 | 48G | cpu from workflow input default; cpu input: construct_cpu; memory from workflow input default; memory input: construct_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:13` |
 | `ugc_wgw_cactus_chrom_map` | 16 | - | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem} GiB" where cpu = chrom_cpu = 16; map_cores = chrom_map_cores = 4; mem = select_first([mem_gb, 10 * (cpu / map_cores) + 16]); command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:183` |
 | `ugc_wgw_cactus_chrom_align` | 16 | - | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem_gb} GiB" where mem_gb = chrom_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_mem_gb[chrom]; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:317` |
 | `ugc_wgw_cactus_chrom_join` | 16 | - | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem_gb} GiB" where mem_gb = chrom_join_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_join_mem_gb[chrom]; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:433` |

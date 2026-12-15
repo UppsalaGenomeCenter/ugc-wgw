@@ -226,7 +226,7 @@ workflow ugc_wgw_assembly {
     Array[File]? mother_hifi_reads
     String? hifiasm_extra_params
     Int hifiasm_threads = 48
-    Int hifiasm_mem_gb = 288
+    Int hifiasm_mem_gb = 192
     Int yak_threads = 24
     Int? yak_mem_gb
     String? yak_params
@@ -237,7 +237,7 @@ workflow ugc_wgw_assembly {
     Int flagger_align_threads = 32
     Int flagger_align_mem_gb = 64
     Int flagger_threads = 16
-    Int flagger_mem_gb = 32
+    Int flagger_mem_gb = 16
     Int? trioeval_c
     Int? trioeval_d
     File ref_map_file

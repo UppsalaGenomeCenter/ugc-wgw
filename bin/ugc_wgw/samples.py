@@ -471,7 +471,7 @@ def rebase_sample(db: DB, events: Events, sample_id: str, run_id: str, *, with_v
         raise UgcError(f"{run_id} is not a run of sample {sample_id}")
     if run.status != "success" or run.stage not in REBASE_STAGES:
         raise UgcError(f"{run_id} is a {run.status} {run.stage} run; rebase takes a successful {', '.join(REBASE_STAGES)} run")
-    outs = Outputs.load(run)
+    outs = Outputs.load(run).stable()   # the file's earliest name, as a later stage would be given it
     bam_path = outs.opt("aligned_hifi_reads") or outs.opt("merged_haplotagged_bam")
     bam_index = outs.opt("aligned_hifi_reads_index") or outs.opt("merged_haplotagged_bam_index")
     if not isinstance(bam_path, str) or not isinstance(bam_index, str):

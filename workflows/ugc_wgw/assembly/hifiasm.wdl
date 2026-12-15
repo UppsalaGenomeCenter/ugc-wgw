@@ -51,7 +51,7 @@ task ugc_wgw_hifiasm_assemble {
       description: "Threads"
     }
     mem_gb: {
-      description: "Memory (GB); ~135 GB observed for a 30x human genome, 288 GB leaves headroom"
+      description: "Memory (GB); 131 GB the highest of 861 genomes at 20 to 30x (2026-12), about 135 GB at 30x; 192 GB leaves headroom"
     }
     ugc_wgw_container_registry: {
       description: "Registry holding the ugc-built images"
@@ -69,7 +69,7 @@ task ugc_wgw_hifiasm_assemble {
     File? father_yak
     File? mother_yak
     Int threads = 48
-    Int mem_gb = 288
+    Int mem_gb = 192
     String ugc_wgw_container_registry
     RuntimeAttributes runtime_attributes
   }

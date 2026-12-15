@@ -31,6 +31,7 @@ class TaskStat:
     cpu_policy: Optional[int] = None   # cpu after the policy row (`changes.cpu[1]`)
     escalation: str = ""          # the plugin's `ugc-wgw resource escalation applied` summary, e.g. "memory 40G→80G"
     escalation_changes: dict = field(default_factory=dict)   # its changes: {time_minutes: [old, new], memory_reservation: [old, new]}; over several messages the first old and the last new
+    escalation_last: dict = field(default_factory=dict)      # runtime key -> [timestamp, old value] of its last escalation message: when the try that could finish began (the message follows the kill), and the limit that try replaced
     in_run: dict = field(default_factory=dict)   # resource -> the factor the plugin reached inside the run after kills (inrun.py)
     kill_stop: str = ""           # why a killed try was not submitted again: "exhausted" | "capped" | "no_request" | "refused"
     kill_stop_reason: str = ""    # the plugin's sentence for it
@@ -113,6 +114,7 @@ def parse_workflow_log(path: Path) -> tuple[list[TaskStat], Counter]:
                             if isinstance(v, list) and len(v) == 2:
                                 first = t.escalation_changes.get(str(k), v)[0]
                                 t.escalation_changes[str(k)] = [first, v[1]]
+                                t.escalation_last[str(k)] = [float(ts), v[0]]
                 elif msg == "ugc-wgw resource kill not resubmitted":
                     t.kill_stop = str(d.get("code") or "exhausted")
                     t.kill_stop_reason = str(d.get("reason") or "")

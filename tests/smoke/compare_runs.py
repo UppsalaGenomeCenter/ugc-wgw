@@ -43,7 +43,8 @@ def flags(d: dict) -> str:
 
 def sv_total(d: dict) -> object:
     counts = dig(d, "sv", "counts")
-    return sum(counts.values()) if isinstance(counts, dict) else None
+    known = [v for v in counts.values() if v is not None] if isinstance(counts, dict) else []
+    return sum(known) if known else None    # a digest without a read-based run has the keys and no numbers
 
 
 # (metric, getter, digits or None for text)

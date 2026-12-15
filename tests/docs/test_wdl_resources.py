@@ -163,7 +163,7 @@ class RealClosureTests(unittest.TestCase):
         self.assertEqual((dv.cpu, dv.memory), (64, 28 * G))  # v4.0.0: 28 GiB, 64 threads capped by max_nproc
         self.assertIn("cpu from workflow input default", dv.notes)  # threads = min(max_nproc, 64) since v4.0.0
         asm = self.tasks["ugc_wgw_hifiasm_assemble"]
-        self.assertEqual((asm.cpu, asm.memory), (48, 288 * G))
+        self.assertEqual((asm.cpu, asm.memory), (48, 192 * G))
         self.assertIn("cpu from workflow input default", asm.notes)
         gl = self.tasks["glnexus"]
         self.assertEqual(gl.cpu, 32)

@@ -70,7 +70,7 @@ task ugc_wgw_vcf_finish {
     String? rename_sample_from
     File? reliable_bed
     Int threads = 4
-    Int mem_gb = 8
+    Int mem_gb = 4
     RuntimeAttributes runtime_attributes
   }
 

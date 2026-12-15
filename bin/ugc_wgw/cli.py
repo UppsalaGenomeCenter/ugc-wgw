@@ -242,6 +242,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--changed", action="store_true", help="only tasks a cap or a policy row changes")
     s.add_argument("--learned", action="store_true", help="print the project's learned requests (escalations that worked) "
                                                            "as rows of the site policy, for promotion")
+    s.add_argument("--forget", action="append", metavar="TASK", help="remove what the project learned for this task "
+                                                                    "(repeatable): later runs start it at its policy value again")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("inputs", help="print the generated inputs JSON for a subject and stage")
@@ -723,6 +725,14 @@ def cmd_resources(a: argparse.Namespace) -> int:
     res = resources.load(cfg)
     for w in res.warnings:
         diag(f"warning: {w}")
+    if a.forget:
+        gone, unknown = escalate.forget(cfg, None, a.forget)
+        for name in gone:
+            diag(f"forgotten: {name}")
+        if unknown:
+            known = ", ".join(sorted(escalate.load_learned(cfg))) or "nothing"
+            raise UgcError(f"nothing learned for {', '.join(unknown)} ({cfg.learned_path} has: {known})")
+        return 0
     if a.learned:
         rows = escalate.policy_rows(cfg, res.policy)
         if not rows:

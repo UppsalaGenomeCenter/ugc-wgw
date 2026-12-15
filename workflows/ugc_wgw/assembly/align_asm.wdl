@@ -40,7 +40,7 @@ task ugc_wgw_minimap2_align_asm {
       description: "Threads (minimap2 gets threads - 3, samtools sort 3)"
     }
     mem_gb: {
-      description: "Memory (GB); the asm5 index of GRCh38 takes about 12 GB, the sort 6 GB"
+      description: "Memory (GB); the asm5 index of GRCh38 takes about 12 GB, the sort 6 GB; 25 GB the highest of 1,722 haplotypes, and 32 GB was not enough for some"
     }
     ugc_wgw_container_registry: {
       description: "Registry holding the ugc-built images (minimap2)"
@@ -57,7 +57,7 @@ task ugc_wgw_minimap2_align_asm {
     File ref_fasta
     String ref_name
     Int threads = 16
-    Int mem_gb = 32
+    Int mem_gb = 40
     String ugc_wgw_container_registry
     RuntimeAttributes runtime_attributes
   }

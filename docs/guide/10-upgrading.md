@@ -328,6 +328,32 @@ built, set it and submit the stage again with `--rerun`: the new task
 runs on the align task's cached graph and everything else replays. The
 `cohort_pangenome` stage page has the section.
 
+## A stage run again after an upgrade, and the stages behind it
+
+Running a finished stage again at a new version is harmless: its tasks
+replay from the call cache and the run takes seconds. Until 0.30.0 the
+stages *behind* it did not replay. The replayed run writes its outputs
+as hard links under the new version's directory, miniwdl keys the cache
+on the text of an input's path, and the next stage, given the new path
+for the same bytes, computed everything again (the assembly calls after
+a replayed assembly, a graph's mappings after replayed assemblies).
+
+From the next release on the driver hands a later stage each file under
+its **earliest** name: the path of the first run of that stage, for the
+same subject, in which this very file exists. The same bytes give the
+same inputs at every version, and the later stage replays.
+
+- Nothing to do, and nothing changes for a stage whose prerequisite was
+  not run again: it was already given the original path.
+- A stage's `inputs.json` may now name files under an older version's
+  directory than the run it lists as its source. They are the same
+  files.
+- **Tidying old versions:** removing the oldest run directory of a
+  stage is safe for the data (the newer run holds the same files under
+  its own names) but changes what "earliest" is, so the stages behind
+  it are computed once more the next time they run. Keep a stage's
+  first run for as long as you want later stages to replay.
+
 ## An install and the call cache (0.27.1)
 
 miniwdl's call cache replays a task only while none of its input files
@@ -353,6 +379,35 @@ content has not changed is left as it is.
   Do this only for a file that has not changed since those results were
   made. The files in a versioned directory do not change (new content
   comes as a new directory), so that holds for all of them.
+
+## 1.0.0: defaults from the first large cohort
+
+1.0.0 changes no tool. It sets thresholds and requests from 861
+assemblies and a hundred-member whole-genome graph (chapter 15):
+
+- **Assembly QC thresholds are tighter** (chapter 13): a haplotype's
+  length 2.7 to 3.2 Gb, Flagger's flagged share at most 5 %, the
+  reliable fraction at least 0.80, het loss at most 0.10, concordance
+  with the reads at least 0.98. None of 861 assemblies is beyond them;
+  pages made again at 1.0.0 judge earlier assemblies by them. The
+  genotyping's missing-rate list starts at 3 points above the median.
+  A project that wants the old values sets them under
+  `summary_thresholds` (chapter 11).
+- **Memory requests follow what was used:** hifiasm 192 GB (288),
+  `flagger_mem_gb` 16 (32), `align_mem_gb` 40 (32), `dipcall_mem_gb` 64
+  (48), `pav_mem_gb` 80 (40), five small tasks 4 GB (8 or 16), the
+  genotyping's join 16 (8); the graph's construct 16 cores and 48 GB
+  (4 and 32), its alignment rule 3 GB per Gb of haplotype sequence (8).
+  A value in the project's `stage_inputs`, a policy row or a learned
+  request still wins over a default.
+- **A changed default is a changed task for the call cache.** A member
+  whose `assembly` or `assembly_call` is submitted again at 1.0.0
+  computes those tasks again. Finished stages are not submitted again
+  by an upgrade (`--any-version`, above); a cohort meant to be of one
+  version is best run from a fresh project.
+- **`resources.tsv` is yours and stays as it is.** The one-hour rows
+  for small tasks that a fresh install gets (chapter 12) are in
+  `code/backends/hpc/resources.tsv.example` of the new version.
 
 ## When to re-initialise instead
 

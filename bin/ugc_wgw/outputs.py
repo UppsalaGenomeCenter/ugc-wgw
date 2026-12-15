@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .db import RunRecord
-from .layout import run_files
+from .layout import run_files, stable_paths
 from .stages import namespace
 from .util import UgcError, read_json
 
@@ -31,6 +31,11 @@ class Outputs:
         if not isinstance(doc, dict):
             raise UgcError(f"malformed {path}")
         return cls(run, doc)
+
+    def stable(self) -> "Outputs":
+        """The same outputs with every file under its earliest name (layout.stable_path): what a later stage is given
+        as input, so that a replayed run hands on the paths the original run did."""
+        return Outputs(self.run, {k: stable_paths(v) for k, v in self.doc.items()})
 
     def key(self, name: str) -> str:
         return f"{namespace(self.stage)}.{name}"

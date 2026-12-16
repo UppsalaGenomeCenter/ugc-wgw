@@ -414,7 +414,7 @@ task ugc_wgw_somalier_relate {
         description: "<out_prefix>.samples.tsv: one row per sample"
       },
       groups: {
-        description: "<out_prefix>.groups.tsv: samples that look identical"
+        description: "<out_prefix>.groups.tsv: the pairs of samples that look related or identical, with their relatedness; empty when the cohort has none"
       },
       html: {
         description: "<out_prefix>.html: somalier's interactive report"
@@ -490,6 +490,13 @@ task ugc_wgw_somalier_relate {
       --output-prefix "~{out_prefix}." \
       extracts.list
     test -s "~{out_prefix}.samples.tsv"
+    # somalier writes the groups file only when two samples look related ("wrote groups to" is logged either way):
+    # a cohort without such a pair has none, and the stage failed on the missing output (1.0.0, a rehearsal of five
+    # unrelated genomes; every cohort until then had relatives). No pair, an empty table.
+    if [ ! -e "~{out_prefix}.groups.tsv" ]; then
+      : > "~{out_prefix}.groups.tsv"
+      echo "no related pair: an empty groups table" >&2
+    fi
   >>>
 
   output {

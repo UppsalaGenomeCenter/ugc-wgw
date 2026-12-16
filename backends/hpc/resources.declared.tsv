@@ -96,11 +96,11 @@ ugc_wgw_pbalign_align_asm	32	64G	-	-	-	assembly	workflows/ugc_wgw/pblab/pblab.wd
 ugc_wgw_pbdv_call_cpu	32	64G	-	-	-	singleton,upstream	workflows/ugc_wgw/pblab/pblab.wdl:286	cpu from input default; memory from input default; command uses threads
 ugc_wgw_pbdv_call_gpu	16	64G	-	-	-	singleton,upstream	workflows/ugc_wgw/pblab/pblab.wdl:158	cpu from input default; memory from input default; command uses threads; gpu
 ugc_wgw_pbhifiasm_assemble	48	192G	-	-	-	assembly	workflows/ugc_wgw/pblab/pblab.wdl:407	cpu from workflow input default; cpu input: hifiasm_threads; memory from workflow input default; memory input: hifiasm_mem_gb; command uses threads
-ugc_wgw_qc_summary	1	2G	-	-	-	cohort_qc	workflows/ugc_wgw/qc/somalier.wdl:609	
+ugc_wgw_qc_summary	1	2G	-	-	-	cohort_qc	workflows/ugc_wgw/qc/somalier.wdl:616	
 ugc_wgw_regions_prepare	1	1G	-	-	-	cohort_call,cohort_merge,cohort_freq,cohort_tr,cohort_mqtl,cohort_graph_gt	workflows/ugc_wgw/cohort/regions.wdl:9	
 ugc_wgw_reliable_regions	1	4G	-	-	-	assembly_call	workflows/ugc_wgw/assembly/masking.wdl:93	
 ugc_wgw_resolve_sex	1	1G	-	-	-	singleton,upstream,intake	workflows/ugc_wgw/qc/somalier.wdl:176	
-ugc_wgw_somalier_ancestry	2	8G	-	-	-	cohort_qc	workflows/ugc_wgw/qc/somalier.wdl:516	memory from workflow input default; memory input: ancestry_mem_gb
+ugc_wgw_somalier_ancestry	2	8G	-	-	-	cohort_qc	workflows/ugc_wgw/qc/somalier.wdl:523	memory from workflow input default; memory input: ancestry_mem_gb
 ugc_wgw_somalier_extract	1	2G	-	-	-	singleton,upstream,cohort_qc,intake	workflows/ugc_wgw/qc/somalier.wdl:9	memory from input default; memory from workflow input default; memory input: extract_mem_gb
 ugc_wgw_somalier_ped	1	1G	-	-	-	cohort_qc	workflows/ugc_wgw/qc/somalier.wdl:320	
 ugc_wgw_somalier_relate	2	4G	-	-	-	cohort_qc	workflows/ugc_wgw/qc/somalier.wdl:406	cpu from workflow input default; cpu input: relate_threads; memory from workflow input default; memory input: relate_mem_gb

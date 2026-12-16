@@ -371,6 +371,18 @@ if doc.get("graph_gt_cohort") != cohort:
 EOF
 }
 
+unrelated_qc_check() {  # cohort_qc of the parents' cohort: it ran, and its groups table is there and empty
+  local version cur
+  version=$(cat "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["code_dir"])' "$project/.ugc-wgw/config.json")/VERSION")
+  cur=$results/cohorts/$GRAPH_COHORT/$version/cohort_qc/current
+  if [ -s "$cur/outputs.json" ] && find "$cur/out/qc_groups" -name '*.groups.tsv' -empty 2>/dev/null | grep -q .; then
+    log "check cohort_qc $GRAPH_COHORT: ok (no related pair, an empty groups table)"
+    return 0
+  fi
+  log "check cohort_qc $GRAPH_COHORT: FAILED (no outputs, or no empty groups table, under $cur)"
+  return 1
+}
+
 graph_gt_numbers() {  # the stage's own numbers on the chr20 smoke: the list, the call rate, reads against the parents' assemblies
   local version cur summary
   version=$(cat "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["code_dir"])' "$project/.ugc-wgw/config.json")/VERSION")
@@ -464,6 +476,10 @@ cmd_all() {  # cmd_all [standalone] [joint] [assembly] [graph_gt]: the named pha
     # from the assembly phase's SMOKE graph, the split and the chromosome task run), then every member of SMOKE
     # genotyped at its SV alleles from the standalone phase's haplotagged BAMs
     graph_gt_setup
+    # the parents are a cohort without a related pair: somalier then writes no groups file, and cohort_qc of such a
+    # cohort failed on the missing output in 1.0.0 (every cohort until then had relatives)
+    phase graph_gt-qc --mode standalone --cohort "$GRAPH_COHORT" --stage cohort_qc
+    unrelated_qc_check || fails=$((fails + 1))
     phase graph_gt-graph --mode assembly --cohort "$GRAPH_COHORT" --stage cohort_pangenome
     cmd_check cohort_pangenome "$GRAPH_COHORT" || fails=$((fails + 1))
     phase graph_gt --mode standalone --cohort SMOKE --stage cohort_graph_gt

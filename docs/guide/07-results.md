@@ -123,7 +123,7 @@ made (chapter 08).
 
 | Output | What it is |
 |---|---|
-| `qc_pairs`, `qc_samples`, `qc_groups`, `qc_html` | somalier relate's tables and report, `<cohort_id>.qc.GRCh38_GIABv3.pairs.tsv` (every pair: `relatedness`, `ibs0`, `ibs2`, the pedigree's `expected_relatedness`, −1 when none), `.samples.tsv` (depth, heterozygosity, chrX and chrY counts per member), `.groups.tsv` (members that look identical; empty otherwise), `.html` (the interactive report). |
+| `qc_pairs`, `qc_samples`, `qc_groups`, `qc_html` | somalier relate's tables and report (the groups table is empty when no two members look related), `<cohort_id>.qc.GRCh38_GIABv3.pairs.tsv` (every pair: `relatedness`, `ibs0`, `ibs2`, the pedigree's `expected_relatedness`, −1 when none), `.samples.tsv` (depth, heterozygosity, chrX and chrY counts per member), `.groups.tsv` (members that look identical; empty otherwise), `.html` (the interactive report). |
 | `qc_ped` | The PED made from the sheet, `<cohort_id>.qc.ped`. |
 | `qc_summary`, `qc_members`, `qc_related_pairs` | `.summary.tsv` (relatedness histogram in 0.05 bins, counts; long format), `.members.tsv` (per member: sex group and source, somalier's chrX call, `x_n`, heterozygosity ratio, closest relative with relatedness, IBS0 and expectation, ancestry label and probability, whether the extract was made in the stage), `.related_pairs.tsv` (the pairs at or above 0.1 or with a pedigree expectation). |
 | `qc_ancestry`, `qc_ancestry_html` | `.somalier-ancestry.tsv` and report: each member's superpopulation probabilities and principal components next to the 2,504 labelled 1000 Genomes samples; absent when the reference set is not installed. |

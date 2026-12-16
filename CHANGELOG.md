@@ -5,6 +5,20 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.0.1
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; images and references as
+1.0.0.
+
+**A fix for `cohort_qc`.** The stage failed for a cohort in which no
+two samples are related (`File/Directory path not found in task output
+groups`): somalier writes its groups file only when it finds such a
+pair. The task now leaves an empty table. Only that one task's command
+changes; everything else replays from the call cache. After the
+upgrade: `ugc-wgw retry --stage cohort_qc`. The stage is optional, so
+nothing else waited for it.
+
 ## 1.0.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

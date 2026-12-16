@@ -149,8 +149,8 @@ Reading the tables:
 | `ugc_wgw_manifest_write` | 1 | 1G | - | `workflows/ugc_wgw/provenance.wdl:9` |
 | `ugc_wgw_somalier_ped` | 1 | 1G | - | `workflows/ugc_wgw/qc/somalier.wdl:320` |
 | `ugc_wgw_somalier_relate` | 2 | 4G | cpu from workflow input default; cpu input: relate_threads; memory from workflow input default; memory input: relate_mem_gb | `workflows/ugc_wgw/qc/somalier.wdl:406` |
-| `ugc_wgw_somalier_ancestry` | 2 | 8G | memory from workflow input default; memory input: ancestry_mem_gb | `workflows/ugc_wgw/qc/somalier.wdl:516` |
-| `ugc_wgw_qc_summary` | 1 | 2G | - | `workflows/ugc_wgw/qc/somalier.wdl:609` |
+| `ugc_wgw_somalier_ancestry` | 2 | 8G | memory from workflow input default; memory input: ancestry_mem_gb | `workflows/ugc_wgw/qc/somalier.wdl:523` |
+| `ugc_wgw_qc_summary` | 1 | 2G | - | `workflows/ugc_wgw/qc/somalier.wdl:616` |
 
 ## ugc_wgw_cohort_call
 

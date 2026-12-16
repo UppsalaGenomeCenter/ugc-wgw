@@ -259,7 +259,13 @@ first_fake=$(find "$fake" -maxdepth 1 -name '*.sif' | sort | head -1)
 [ -f "$first_fake.sha256" ]   # the builder wrote the sidecars
 manA="${tarA%.tar}.manifest.json"
 [ -f "$manA" ]
-scripts/install-bundle.sh --bundle "$tarA" --prefix "$scratch/pfxA" > "$scratch/installA.log" 2>&1
+scripts/install-bundle.sh --bundle "$tarA" --prefix "$scratch/pfxA" --activate > "$scratch/installA.log" 2>&1
+# activated and installed without a site file: the next install without --site is not refused (the template's own
+# comment names "slurm_partition"; only a rendered value counts)
+if grep -vE '^[[:space:]]*#' "$scratch/pfxA/current/miniwdl.cfg" | grep -qE '"slurm_(partition|account)'; then
+  echo "an install without --site rendered a partition or an account" >&2; exit 1
+fi
+grep -qE '^[[:space:]]*#.*"slurm_partition"' "$scratch/pfxA/current/miniwdl.cfg"   # the comment that used to trip the check
 [ "$(find "$scratch/pfxA/sif" -maxdepth 1 -name '*.sif' | wc -l)" -eq "$n_fake" ]
 [ "$(grep -vc '^#' "$scratch/pfxA/sif/INDEX.tsv")" -eq "$n_fake" ]
 grep -q "SIF store $scratch/pfxA/sif: $n_fake added" "$scratch/installA.log"

@@ -355,7 +355,9 @@ primary alignment on GRCh38 has the contig, position and mapping
 quality 20261201b gave it, and so does every record on the sample's own
 assembly. pbalign is a little faster (8.5 s against 9.8 s for those
 reads on the assembly), and the assembly's read alignment loses its two
-tag passes (chapter 15).
+tag passes (chapter 15). Release 20261210 (in 1.1.0) changes nothing
+here either: the same scores against GIAB, the same shares against
+production, the assembly's read alignment in 16 s per chr20 sample.
 The two tasks took 29 s and 40 s per chr20 sample this time.
 
 ## A worked policy

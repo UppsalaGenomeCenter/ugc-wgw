@@ -158,6 +158,12 @@ def hist(bins: list[tuple[str, float]], *, width: int = 560, height: int = 170, 
 BAND_FROM = 150   # strip() draws every member below this many points; band() above
 
 
+def _label_room(groups: list[dict[str, object]], label_w: int) -> int:
+    """The label column, widened to the longest label (10 px text, about 5.6 px a character): a long label was cut
+    off at the left edge."""
+    return max(label_w, int(max(len(str(g.get("label") or "")) for g in groups) * 5.6) + 14)
+
+
 def band(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 170, row_h: int = 38, nbins: int = 60) -> str:
     """strip() for large cohorts: one row per metric with the 5-95 % whisker, the interquartile box, the median
     line, a density of all members in `nbins` bins under the axis, and only the outliers and threshold failures
@@ -165,6 +171,7 @@ def band(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 17
     groups = [g for g in groups if g.get("points")]
     if not groups:
         return "<p class='muted'>No data.</p>"
+    label_w = _label_room(groups, label_w)
     plot_w = width - 8
     parts = []
     for i, g in enumerate(groups):
@@ -389,6 +396,7 @@ def strip(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 1
     groups = [g for g in groups if g.get("points")]
     if not groups:
         return "<p class='muted'>No data.</p>"
+    label_w = _label_room(groups, label_w)
     plot_w = width - 8
     parts = []
     for i, g in enumerate(groups):
@@ -423,7 +431,7 @@ def strip(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 1
         if thr is not None:
             parts.append(f'<line class="thr" x1="{sx(finite(thr)):.1f}" y1="{y0 + 3}" x2="{sx(finite(thr)):.1f}" y2="{y0 + row_h - 3}" stroke-dasharray="3,2">'
                          f'<title>threshold {esc(fmt(thr, digits, unit))}</title></line>')
-        outliers = set(str(x) for x in (g.get("outliers") or []))  # type: ignore[union-attr]
+        outliers = set(str(x) for x in (g.get("outliers") or [])) | set(str(x) for x in (g.get("beyond") or []))  # type: ignore[union-attr]
         for key, v in pts:
             cls = "bad" if key in outliers else "pt"
             parts.append(f'<circle class="{cls}" cx="{sx(v):.1f}" cy="{yc + _jitter(key, row_h - 12):.1f}" r="3">'

@@ -13,9 +13,11 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import page_style
 from . import summary_parsers as sp
 from . import summary_svg as sv
 from .config import PREVIEW_TOOLS, Config
@@ -818,36 +820,134 @@ def digest_is_fresh(doc: object, src: Sources) -> bool:
 # ---- the pages ---------------------------------------------------------------------------------
 
 SUMMARY_CSS = """
-:root{--m1:#2f6f8f;--m2:#c98a2b;--m3:#5b8c5a;--m4:#a24b6f;--m5:#7b6bb0;--m6:#8a8f95;--ok:#2e7d32;--warn:#ef6c00;--bad:#c62828;--lane:#e9edf1;--iqr:#d6dbe0}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--m1:#6fb7c7;--m2:#e0b060;--m3:#8fc48d;--m4:#d07a9c;--m5:#a596d8;--m6:#9aa5b1;--ok:#66bb6a;--warn:#ffa040;--bad:#ef5350;--lane:#232a31;--iqr:#333b44}}
-:root[data-theme="dark"]{--m1:#6fb7c7;--m2:#e0b060;--m3:#8fc48d;--m4:#d07a9c;--m5:#a596d8;--m6:#9aa5b1;--ok:#66bb6a;--warn:#ffa040;--bad:#ef5350;--lane:#232a31;--iqr:#333b44}
 body{max-width:none;padding:0}
-nav.side{position:fixed;left:0;top:0;bottom:0;width:200px;overflow:auto;border-right:1px solid var(--line);background:var(--panel);padding:16px 12px;box-sizing:border-box;font-size:12px}
-nav.side a{display:block;padding:4px 6px;color:var(--fg);text-decoration:none;border-radius:3px}nav.side a:hover{background:var(--head)}
-nav.side{display:flex;flex-direction:column}nav.side>*{flex:0 0 auto}
-nav.side .members{flex:1 1 0;min-height:12em;overflow:auto;margin:4px -4px 0;padding:0 4px;border-top:1px solid var(--line)}
-nav.side .members a{padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}nav.side .members a[hidden]{display:none}
-nav.side input.navfilter{width:100%;box-sizing:border-box;margin:2px 0 6px;padding:4px 6px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:3px}
-nav.side .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--line)}
-nav.side .dot-fail{background:var(--bad)}nav.side .dot-warn{background:var(--warn)}nav.side .navcount{color:var(--muted);margin:0 6px 4px;font-size:10px}
-nav.side .brand{font-weight:600;margin-bottom:10px;color:var(--accent);word-break:break-all}nav.side .sub{color:var(--muted);margin:10px 6px 4px;text-transform:uppercase;letter-spacing:0.06em;font-size:10px}
-main{margin-left:200px;padding:24px 28px 48px;max-width:1240px;box-sizing:border-box}
-section{scroll-margin-top:12px}h2{margin-top:40px}h3{font-size:13px;margin:18px 0 6px}h4{font-size:12px;margin:12px 0 4px;color:var(--muted)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px 24px;align-items:start}
+main{margin-left:var(--nav);padding:24px 32px 64px;max-width:calc(var(--nav) + 1560px)}
+.run-meta{color:var(--muted);margin:0 0 4px}
+/* the side list: the page's sections as the bands of a chromosome; a band takes a colour only for a status */
+nav.side{position:fixed;top:0;bottom:0;left:0;width:var(--nav);display:flex;flex-direction:column;padding:18px 14px 10px;overflow:auto;font-size:12.5px;background:var(--panel);border-right:1px solid var(--line)}
+nav.side>*{flex:0 0 auto}
+nav.side .brand{margin:0 0 12px;overflow-wrap:anywhere}
+nav.side .brand b{display:block;font-size:16px;letter-spacing:-.01em}
+nav.side .brand span{color:var(--muted)}
+nav.side .chrom>a{position:relative;display:block;padding:5px 30px 5px 32px;line-height:1.25;color:var(--fg);text-decoration:none;border-radius:0 3px 3px 0}
+nav.side .chrom>a small{display:block;color:var(--muted);font-size:11px}
+nav.side .chrom>a::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:12px;background:var(--band-a)}
+nav.side .chrom>a:nth-of-type(even)::before{background:var(--band-b)}
+nav.side .chrom>a:first-of-type::before{border-radius:4px 4px 0 0}
+nav.side .chrom>a:last-of-type::before{border-radius:0 0 4px 4px}
+nav.side .chrom>a.cen::before{left:10px;width:8px}
+nav.side .chrom>a[data-status=warn]::before{background:repeating-linear-gradient(135deg,var(--warn) 0 3px,var(--panel) 3px 5px)}
+nav.side .chrom>a[data-status=fail]::before{background:var(--bad)}
+nav.side .chrom>a .n{position:absolute;right:6px;top:5px;min-width:18px;padding:0 4px;border:1px solid var(--muted);border-radius:5px;font-size:10.5px;font-weight:700;line-height:15px;text-align:center;color:var(--muted);background:var(--panel)}
+nav.side .chrom>a[data-status=warn] .n{color:var(--warn-fg);border-color:var(--warn)}
+nav.side .chrom>a[data-status=fail] .n{color:var(--on-bad);background:var(--bad);border-color:var(--bad)}
+nav.side .chrom>a:hover{background:var(--head)}
+nav.side .chrom>a[aria-current]{background:var(--head);font-weight:650}
+nav.side .chrom>a[aria-current]::after{content:"";position:absolute;left:4px;top:50%;width:20px;height:6px;margin-top:-3px;border:2px solid var(--accent);border-radius:2px;background:var(--panel)}
+nav.side>a{display:block;padding:3px 10px;border-radius:5px;color:var(--fg);text-decoration:none}nav.side>a:hover{background:var(--head)}
+nav.side .sub{margin:16px 2px 4px;font-size:12px;font-weight:700;color:var(--muted)}
+nav.side input.navfilter{width:100%;margin:2px 0 6px;padding:6px 12px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+nav.side .navcount{color:var(--muted);margin:0 6px 4px;font-size:11px}
+nav.side .members{flex:1 1 0;min-height:12em;overflow:auto;margin:4px -4px 0;padding:4px;border-top:1px solid var(--line)}
+nav.side .members a{display:block;padding:2px 8px;border-radius:5px;color:var(--fg);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav.side .members a:hover{background:var(--head)}nav.side .members a[hidden]{display:none}
+/* a member's dot: pass a small full dot, warn a ring, fail a square: told apart without the colour */
+nav.side .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--line)}
+nav.side .dot-pass{background:var(--ok);transform:scale(.7)}
+nav.side .dot-warn{background:var(--panel);box-shadow:inset 0 0 0 2px var(--warn)}
+nav.side .dot-fail{background:var(--bad);border-radius:1px}
+/* sections: the name in a sticky gutter beside the content; a wide section (class wide) and a narrow window put
+   the name in a bar above it and give the content the whole width */
+main>section{display:grid;grid-template-columns:var(--gutter) minmax(0,1fr);column-gap:28px;margin-top:40px;padding-top:16px;border-top:1px solid var(--line);scroll-margin-top:12px}
+.sec-head{position:sticky;top:14px;align-self:start}
+.sec-head h2{margin:0;padding:0;border:0}
+.sec-flags{margin:8px 0 0;font-size:12px;line-height:1.5}
+.sec-flags span{display:inline-block;margin:0 4px 3px 0;padding:0 8px;border:1px solid transparent;border-radius:5px;font-weight:650;color:var(--muted);background:var(--head)}
+.sec-flags .fail{color:var(--on-bad);background:var(--bad)}
+.sec-flags .warn{color:var(--warn-fg);background:var(--warn-bg);border-color:var(--warn)}
+.sec-body{min-width:0}
+.sec-body>:first-child{margin-top:0}
+main>section.wide{display:block}
+main>section.wide>.sec-head{top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 -8px 10px;padding:8px;background:var(--bar)}
+main>section.wide>.sec-head h2 small{display:inline;margin-left:6px}
+main>section.wide>.sec-head .sec-flags{margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px 28px;align-items:start}
+.grid>*{min-width:0}
+/* charts: the class names the chart code writes; an outlier is a ring where a member is a dot */
+svg.legend{display:block;margin:4px 0;font-family:var(--font)}
 .m1{fill:var(--m1)}.m2{fill:var(--m2)}.m3{fill:var(--m3)}.m4{fill:var(--m4)}.m5{fill:var(--m5)}.m6{fill:var(--m6)}
 .ln1{stroke:var(--m1);fill:none;stroke-width:1.5}.ln2{stroke:var(--m2);fill:none;stroke-width:2}.ln3{stroke:var(--m4);fill:none;stroke-width:1.5}
 .ok{fill:var(--ok)}.warn{fill:var(--warn)}.bad{fill:var(--bad)}.pt{fill:var(--m1);opacity:.8}
 .lane{fill:var(--lane)}.iqr{fill:var(--iqr)}.base{stroke:var(--warn)}.thr{stroke:var(--bad)}.axis{stroke:var(--grid)}
-svg.chart{max-width:100%;height:auto}svg.legend{display:block;margin:4px 0}
-.flag-fail{color:var(--bad);font-weight:600}.flag-warn{color:var(--warn);font-weight:600}.flag-pass{color:var(--ok);font-weight:600}.flag-info{color:var(--muted)}
-.status{display:inline-block;padding:2px 8px;border-radius:3px;font-weight:600;color:#fff}.status-pass{background:var(--ok)}.status-info{background:var(--m6)}.status-warn{background:var(--warn)}.status-fail{background:var(--bad)}
-ul.plain{padding-left:18px}ul.plain li{margin:2px 0}.small{font-size:11px}
-@media print{nav.side{display:none}main{margin-left:0}}
+svg circle.bad{fill:var(--panel);stroke:var(--bad);stroke-width:2}
+svg circle.pt,svg circle.bad{cursor:help}
+@media (max-width:1180px){
+main>section{display:block}
+.sec-head{top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 -8px 10px;padding:8px;background:var(--bar)}
+.sec-head h2 small{display:inline;margin-left:6px}
+.sec-flags{margin:0}
+}
+@media (max-width:900px){
+nav.side{position:static;width:auto;display:block;padding:12px 16px;border-right:0;border-bottom:1px solid var(--line)}
+nav.side .chrom>a{display:inline-block;margin:0 2px 4px 0;padding:4px 10px 8px}
+nav.side .chrom>a small{display:none}
+nav.side .chrom>a::before,nav.side .chrom>a:first-of-type::before,nav.side .chrom>a:last-of-type::before,nav.side .chrom>a.cen::before{left:0;right:0;top:auto;bottom:0;width:auto;height:4px;border-radius:1px}
+nav.side .chrom>a .n{position:static;display:inline-block;margin-left:4px}
+nav.side .chrom>a[aria-current]::after{display:none}
+nav.side .members{max-height:9em}
+.theme-switch{max-width:260px}
+main{margin-left:0;padding:16px}
+.grid{grid-template-columns:minmax(0,1fr)}
+}
+@media print{nav.side{display:none}main{margin-left:0}.sec-head,main>section.wide>.sec-head{position:static;background:none}}
 """
 
+# Where a QC flag is shown: the section of the sample page and of the cohort page whose band in the side list takes
+# its status. Every asm_* flag belongs to the assembly's section; a flag not named here to the overview (the sample
+# page, where the flag table is) or to the members (the cohort page).
+FLAG_SECTIONS: dict[str, tuple[str, str]] = {
+    "low_depth": ("sec-coverage", "sec-distributions"), "low_mapped": ("sec-reads", "sec-distributions"),
+    "low_read_quality": ("sec-reads", "sec-distributions"),
+    "sex_mismatch": ("sec-coverage", "sec-sex"), "sex_not_inferred": ("sec-coverage", "sec-sex"),
+    "tool_status": ("sec-targeted", "sec-targeted"), "mito_unexplained_high": ("sec-targeted", "sec-targeted"),
+    "imprinting_anomalous": ("sec-methylation", "sec-methyl"), "methyl_outlier": ("sec-methylation", "sec-methyl"),
+    "cell_composition_outlier": ("sec-methylation", "sec-methyl"),
+    "tr_outlier_count_high": ("sec-tr", "sec-tr"),
+    "duplicate": ("sec-identity", "sec-identity"), "related": ("sec-identity", "sec-identity"), "related_hub": ("sec-identity", "sec-identity"),
+    "pedigree_mismatch": ("sec-identity", "sec-identity"), "het_outlier": ("sec-identity", "sec-identity"),
+    "graph_gt_missing_rate": ("sec-assembly", "sec-graph-gt"),
+}
 
-def _sec(sec_id: str, title: str, body: str) -> str:
-    return f'<section id="{sec_id}"><h2>{_esc(title)}</h2>{body}</section>'
+
+def flag_section(code: str, cohort_page: bool) -> str:
+    if code.startswith("asm_"):
+        return "sec-assembly"
+    pair = FLAG_SECTIONS.get(code)
+    return pair[1 if cohort_page else 0] if pair else ("sec-members" if cohort_page else "sec-overview")
+
+
+def status_notes(n_fail: int, n_warn: int) -> list[tuple[str, str]]:
+    """The notes under a section's name: how many of its items fail and warn."""
+    return ([("fail", f"{n_fail} fail")] if n_fail else []) + ([("warn", f"{n_warn} warn")] if n_warn else [])
+
+
+# a section title that ends in its stage, "Identity (cohort_qc)": the stage is set small under the name
+_STAGE_IN_TITLE = re.compile(r"^(.*\S)\s*\((cohort_[a-z_]+)\)$")
+
+
+def _title_html(title: str) -> str:
+    m = _STAGE_IN_TITLE.match(title)
+    return f"{_esc(m.group(1))} <small>{_esc(m.group(2))}</small>" if m else _esc(title)
+
+
+def _sec(sec_id: str, title: str, body: str, *, wide: bool = False, flags: list[tuple[str, str]] | None = None) -> str:
+    """One section of a page: its name (and its stage) in the gutter, its content beside it. `flags` are the
+    notes under the name, (kind, text) with kind fail, warn or note: "2 fail", "1 mismatch". `wide` puts the name
+    above the content, for a table or a chart that needs the whole width."""
+    notes = "".join(f'<span class="{_esc(kind)}">{_esc(text)}</span>' for kind, text in flags or [])
+    wide_attr = ' class="wide"' if wide else ""
+    return (f'<section id="{sec_id}"{wide_attr}><header class="sec-head"><h2>{_title_html(title)}</h2>'
+            + (f'<p class="sec-flags">{notes}</p>' if notes else "") + f'</header><div class="sec-body">{body}</div></section>')
 
 
 def _cards(items: list[tuple[str, object]]) -> str:
@@ -859,9 +959,20 @@ def _kv(rows: list[list[object]]) -> str:
     return _table(["what", "value"], rows, cls="")
 
 
-def _nav(brand: str, items: list[tuple[str, str]], extra: str = "") -> str:
-    links = "".join(f'<a href="#{sec_id}">{_esc(title)}</a>' for sec_id, title in items)
-    return f'<nav class="side"><div class="brand">{_esc(brand)}</div>{links}{extra}</nav>'
+def _nav(brand: str, items: list[tuple[str, str]], extra: str = "", marks: dict[str, tuple[str, int, str]] | None = None) -> str:
+    """The side list: the brand ("<id> · <project>" on two lines), the theme switch, the sections as the bands of a
+    chromosome, then `extra` (the member finder, the links to cohorts). `marks` gives a section its status: the band
+    takes the status ("warn" hatched, "fail" full), with the number of flagged items and what they are as the tooltip."""
+    name, _, project = brand.partition(" · ")
+    cen = items[len(items) // 3][0] if len(items) >= 3 else None   # the pinch of the centromere: a third of the way down
+    links = []
+    for sec_id, title in items:
+        status, n, tip = (marks or {}).get(sec_id, ("", 0, ""))
+        attrs = (' class="cen"' if sec_id == cen else "") + (f' data-status="{_esc(status)}" title="{_esc(tip)}"' if status in ("warn", "fail") else "")
+        count = f'<span class="n">{n}</span>' if status in ("warn", "fail") and n else ""
+        links.append(f'<a href="#{sec_id}"{attrs}>{_title_html(title)}{count}</a>')
+    return (f'<nav class="side"><div class="brand"><b>{_esc(name)}</b>' + (f"<span>{_esc(project)}</span>" if project else "") + "</div>"
+            + page_style.THEME_SWITCH + f'<div class="chrom">{"".join(links)}</div>{extra}</nav>')
 
 
 # the member finder of the cohort page's side list: every member is a link; typing narrows the list by id, QC status
@@ -873,7 +984,16 @@ function apply(){var q=inp.value.trim().toLowerCase().split(/\\s+/).filter(Boole
 var k=a.dataset.k,hit=q.every(function(w){return k.indexOf(w)>=0;});a.hidden=!hit;n+=hit?1:0;});
 if(count)count.textContent=q.length?n+' of '+links.length:links.length+' members';}
 inp.addEventListener('input',apply);inp.addEventListener('keydown',function(e){if(e.key==='Enter'){
-var first=links.find(function(a){return !a.hidden;});if(first)location.href=first.href;}});apply();});
+var first=links.find(function(a){return !a.hidden;});if(first)first.click();}});apply();});
+"""
+
+# the band of the section in view is marked on the chromosome of the side list
+SECTION_JS = """
+(function(){var links={};document.querySelectorAll('nav.side .chrom>a[href^="#"]').forEach(function(a){links[a.getAttribute('href').slice(1)]=a;});
+if(!('IntersectionObserver' in window))return;
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;
+for(var k in links)links[k].removeAttribute('aria-current');var a=links[e.target.id];if(a)a.setAttribute('aria-current','true');});},{rootMargin:'-10% 0px -80% 0px'});
+document.querySelectorAll('main section[id]').forEach(function(s){io.observe(s);});})();
 """
 
 
@@ -951,9 +1071,10 @@ def member_nav(rows: list[dict[str, object]]) -> str:
 
 
 def _page(title: str, nav: str, body: str) -> str:
-    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>{_esc(title)}</title>"
-            f"<style>{REPORT_CSS}{SUMMARY_CSS}</style></head><body>{nav}<main>{body}</main>"
-            f"<script>{REPORT_JS}{NAV_JS if 'navfilter' in nav else ''}</script></body></html>")
+    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+            f"<title>{_esc(title)}</title><style>{REPORT_CSS}{SUMMARY_CSS}</style><script>{page_style.HEAD_JS}</script></head>"
+            f"<body>{nav}<main>{body}</main>"
+            f"<script>{REPORT_JS}{NAV_JS if 'navfilter' in nav else ''}{SECTION_JS}</script></body></html>")
 
 
 def _clip(text: str, n: int) -> Raw:
@@ -989,10 +1110,10 @@ def _flags_table(qc: dict[str, object]) -> str:
     flags: list[dict[str, object]] = qc.get("flags", [])  # type: ignore[assignment]
     if not flags:
         return "<p>No flags: every check passed.</p>"
-    rows = [[Raw(f'<span class="flag-{_esc(f["severity"])}">{_esc(f["severity"])}</span>'), f["code"], f["message"],
+    rows = [[_status_badge(str(f["severity"])), f["code"], f["message"],
              sv.fmt(f.get("value"), 2) if isinstance(f.get("value"), (int, float)) else (f.get("value") or ""),
              sv.fmt(f.get("threshold"), 2) if isinstance(f.get("threshold"), (int, float)) else (f.get("threshold") or "")] for f in flags]
-    return _table(["severity", "flag", "message", "value", "threshold"], rows, cls="")
+    return _table(["severity", "flag", "message", "value", "threshold"], rows, cls="", row_status=[str(f["severity"]) for f in flags])
 
 
 def _software_sections(prov: dict[str, object], tools: list[dict[str, object]], project_url: str, versions_note: str = "") -> str:
@@ -1355,10 +1476,22 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
     sex_used = (f"{ident.get('resolved')} ({ident.get('source')})" if ident.get("resolved") else "none")
     sections: list[tuple[str, str]] = []
     parts: list[str] = []
+    # the flags that warn or fail, with the cohort's own flags for this member, each under the section that shows it
+    levels: dict[str, str] = {}
+    for f in list(qc.get("flags", [])) + list((identity_row or {}).get("flags", []) or []):  # type: ignore[call-overload]
+        code, severity = str(f.get("code")), str(f.get("severity"))
+        if severity in ("warn", "fail") and levels.get(code) != "fail":
+            levels[code] = severity
+    if (cell_row or {}).get("flagged"):
+        levels.setdefault("cell_composition_outlier", "warn")
+    by_section: dict[str, list[str]] = {}
+    for code in sorted(levels):
+        by_section.setdefault(flag_section(code, False), []).append(code)
 
     def add(sec_id: str, title: str, body: str) -> None:
         sections.append((sec_id, title))
-        parts.append(_sec(sec_id, title, body))
+        codes = list(levels) if sec_id == "sec-overview" else by_section.get(sec_id, [])
+        parts.append(_sec(sec_id, title, body, flags=status_notes(sum(1 for c in codes if levels[c] == "fail"), sum(1 for c in codes if levels[c] == "warn"))))
 
     # overview
     cards = [("QC", _status_badge(str(qc.get("status", "pass")))), ("sex (sheet)", s.get("sex_sheet") or "–"),
@@ -1583,7 +1716,13 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
     extra = ""
     if cohort_links:
         extra = "<div class='sub'>cohorts</div>" + "".join(f'<a href="{_esc(href)}">{_esc(name)}</a>' for name, href in cohort_links)
-    nav = _nav(f"{sid} · {project_name}", sections, extra)
+    on_page = {sec_id for sec_id, _title in sections}
+    marks: dict[str, tuple[str, int, str]] = {}
+    for sec_id, codes in by_section.items():
+        target = sec_id if sec_id in on_page else "sec-overview"   # a flag whose section this page lacks: the overview's flag table has it
+        codes = sorted(set(codes) | set(marks[target][2].split(", ")) if target in marks else set(codes))
+        marks[target] = ("fail" if any(levels[c] == "fail" for c in codes) else "warn", len(codes), ", ".join(codes))
+    nav = _nav(f"{sid} · {project_name}", sections, extra, marks)
     header = f"<h1>{_esc(sid)} analysis summary</h1>"
     return _page(f"{sid} analysis summary", nav, header + "".join(parts))
 

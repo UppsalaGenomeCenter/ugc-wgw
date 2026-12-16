@@ -390,7 +390,7 @@ class EndToEndTest(unittest.TestCase):
         checker = HtmlChecker()
         checker.feed(text)
         self.assertEqual((checker.errors, checker.stack), ([], []))
-        for needle in ('id="sec-graph-gt"', "Structural variants of the graph in every member (cohort_graph_gt)", "graph of cohort <strong>G1</strong>",
+        for needle in ('id="sec-graph-gt"', "Structural variants of the graph in every member <small>cohort_graph_gt</small>", "graph of cohort <strong>G1</strong>",
                        "SV alleles in the list", "not genotyped: longer than 10 kb", "3 of 3", "Reads against assemblies",
                        "reads agree with the assembly, outside repeats and excluded regions", "97.0% of 600 genotypes",
                        "in a tandem repeat (TRGT catalogue)", "93.4%", "exclusion list", "80.0%", "by type and length",

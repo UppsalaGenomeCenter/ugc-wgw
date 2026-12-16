@@ -15,7 +15,8 @@ from .inputs import SEX_TO_GROUP
 from .layout import run_files
 from .outputs import Outputs
 from .report import Raw, _bytes, _esc, _table, big_table
-from .summary import DIGEST_SCHEMA, _cards, _clip, _has_read_data, _kv, _nav, _page, _sec, _software_sections, _status_badge, member_nav
+from .summary import (DIGEST_SCHEMA, _cards, _clip, _has_read_data, _kv, _nav, _page, _sec, _software_sections, _status_badge, flag_section,
+                      member_nav, status_notes)
 from .util import UgcError, read_json, utc_now
 
 # (key, label, digits, unit, path into the sample digest, threshold key or None)
@@ -58,6 +59,10 @@ MEMBER_METRICS: list[tuple[str, str, int, str, tuple[str, ...], str | None, str]
     ("asm_chrx_fraction", "assembly: non-PAR chrX fraction", 3, "", ("assembly", "summary", "chrx_fraction"), None, "min"),
     ("asm_chry_fraction", "assembly: non-PAR chrY fraction", 3, "", ("assembly", "summary", "chry_fraction"), None, "min"),
 ]
+
+
+# the metrics that follow the sex chromosomes: outliers are looked for within each sex
+SEX_METRICS = ("chrx_ratio", "chry_ratio", "asm_chrx_fraction", "asm_chry_fraction")
 
 
 def _dig(doc: object, path: tuple[str, ...]) -> object:
@@ -120,6 +125,23 @@ def _outliers(values: dict[str, float]) -> tuple[float | None, float | None, lis
         return med, mad, []
     lim = 3 * 1.4826 * mad
     return med, mad, sorted(k for k, v in values.items() if abs(v - med) > lim)
+
+
+def _outliers_by_sex(values: dict[str, float], sex_of: dict[str, str]) -> tuple[list[str], dict[str, dict[str, object]], dict[str, float | None]]:
+    """_outliers() within each sex, for a metric that follows the sex chromosomes (chrX and chrY depth ratios, the
+    assembly's chrX and chrY fractions): two populations in one row, where a median over all members lies between
+    the two or in the larger group and marks every member of the smaller one. Returns the outliers, the groups
+    (n, median, MAD; a member without a sex under "unknown") and, per outlier, the median it was compared with."""
+    outliers: list[str] = []
+    groups: dict[str, dict[str, object]] = {}
+    reference: dict[str, float | None] = {}
+    for sex in sorted({sex_of.get(k, "") for k in values}):
+        mine = {k: v for k, v in values.items() if sex_of.get(k, "") == sex}
+        med, mad, out = _outliers(mine)
+        groups[sex or "unknown"] = {"n": len(mine), "median": med, "mad": mad}
+        outliers += out
+        reference.update({k: med for k in out})
+    return sorted(outliers), groups, reference
 
 
 def low_call_rate(values: dict[str, float]) -> dict[str, object]:
@@ -405,7 +427,7 @@ def _graph_gt_html(entry: dict[str, object], thr: dict[str, float], link) -> str
         body += (f"<p class='small'>{_esc(sv.fmt(g('members', 'without_reads')))} member(s) have no alignment (entry kind vcf) and are "
                  "uncalled at every site.</p>")
     if n(g("sites", "outside_region_shards")):
-        body += (f"<p class='warn'>{_esc(sv.fmt(g('sites', 'outside_region_shards')))} listed allele(s) lie outside the reference map's "
+        body += (f"<p class='callout warn'>{_esc(sv.fmt(g('sites', 'outside_region_shards')))} listed allele(s) lie outside the reference map's "
                  "scatter regions and are not in the cohort VCF.</p>")
     classes: list[list[object]] = []
     for key in sorted(k for k in (s.get("sites_sites") or {}) if not k.endswith(":ALL")):
@@ -450,7 +472,7 @@ def _graph_gt_html(entry: dict[str, object], thr: dict[str, float], link) -> str
     if rows:
         med = members.get("median_call_rate")
         if flagged:
-            body += ("<p class='warn'><code>graph_gt_missing_rate</code>: " + ", ".join(link(sid) for sid in flagged[:30])
+            body += ("<p class='callout warn'><code>graph_gt_missing_rate</code>: " + ", ".join(link(sid) for sid in flagged[:30])
                      + (f" and {len(flagged) - 30} more" if len(flagged) > 30 else "") + ". Their share of uncalled sites is more than "
                      + _esc(sv.fmt(float(thr.get('graph_gt_missing_excess_max', 0.03)) * 100, 0)) + " points above the cohort's median: low depth, "
                      "another kind of sample, or a genome far from the graph's members. Advisory; no pass list reads it.</p>")
@@ -493,16 +515,16 @@ def _mqtl_html(entry: dict[str, object]) -> str:
                     ("inflation, far pairs (the null)", sv.fmt(lam_far, 2) if lam_far is not None else "–"),
                     ("inflation, tested pairs", sv.fmt(lam, 2) if lam is not None else "–")])
     for note in notes:
-        body += f"<p class='warn'>{_esc(note)}.</p>"
+        body += f"<p class='callout warn'>{_esc(note)}.</p>"
     covs = [k for k in (s.get("covariate") or {}) if k != "intercept"]
     body += ("<p class='small'>Covariates in the model: " + (_esc(", ".join(covs)) if covs else "none besides the intercept")
              + ". Sex is there when both are present; the ancestry components and the blood cell fractions only when every member has them.</p>")
     if not notes:
         if not any(c in covs for c in MQTL_CELL_TYPES):
-            body += ("<p class='warn'>The blood cell fractions are not in the model: cohort_methyl's run has no cell-type table with every "
+            body += ("<p class='callout warn'>The blood cell fractions are not in the model: cohort_methyl's run has no cell-type table with every "
                      "member (a run from before 0.20.0 has none). Rerun cohort_methyl, then this stage.</p>")
         if not any(c.startswith("PC") for c in covs):
-            body += ("<p class='warn'>The ancestry components are not in the model: no cohort_qc run has them for every member. "
+            body += ("<p class='callout warn'>The ancestry components are not in the model: no cohort_qc run has them for every member. "
                      "Population structure is then free to make associations; read the far pairs' inflation factor.</p>")
     left = {k: v for k, v in islands.items() if k.startswith("not tested")}
     if left:
@@ -728,6 +750,15 @@ def _worst(severities: list[str]) -> str:
     return max(severities, key=lambda s: SEVERITY_RANK.get(s, 0), default="pass")
 
 
+def _note_levels(row: dict[str, object], flags: list[dict[str, object]]) -> None:
+    """Keep each flag's severity beside the member's flag codes (`flag_levels`): the cohort page marks the section
+    a flag belongs to with the worst one."""
+    levels: dict[str, str] = row.setdefault("flag_levels", {})  # type: ignore[assignment]
+    for f in flags:
+        code = str(f.get("code"))
+        levels[code] = _worst([levels.get(code, "pass"), str(f.get("severity"))])
+
+
 def identity_flags(pairs: list[dict[str, object]], members_tbl: list[dict[str, object]], digests: dict[str, dict[str, object]],
                    order: list[str], thr: dict[str, float]) -> dict[str, list[dict[str, object]]]:
     """The cohort-level identity flags per member, from cohort_qc's tables (docs/guide/07-results.md, "Identity"):
@@ -886,6 +917,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
                                   "sex_legacy": bool(ident.get("legacy")),
                                   "identity_status": _worst([str(f.get("severity")) for f in qc.get("flags", []) if f.get("code") in IDENTITY_SAMPLE_CODES]),  # type: ignore[union-attr]
                                   "qc_status": qc.get("status", "pass"), "flags": sorted({str(f.get("code")) for f in qc.get("flags", [])}),  # type: ignore[union-attr]
+                                  "flag_levels": {},
                                   "runs": {s: r.get("run_id") for s, r in (m.get("runs") or {}).items() if isinstance(r, dict)},  # type: ignore[union-attr]
                                   "ugc_wgw_version": next((r.get("ugc_wgw_version") for r in (m.get("runs") or {}).values() if isinstance(r, dict)), None),  # type: ignore[union-attr]
                                   "link": f"{sid}.summary.html", "has_reads": _has_read_data(m),
@@ -894,6 +926,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
             row[key] = _num(_dig(m, path))
         targeted = m.get("targeted", {}) if isinstance(m.get("targeted"), dict) else {}
         kivvi = targeted.get("kivvi", {}) if isinstance(targeted.get("kivvi"), dict) else {}
+        _note_levels(row, qc.get("flags", []))  # type: ignore[arg-type]
         row["karyotype"] = ((m.get("assembly") or {}).get("karyotype") or {}).get("karyotype") if isinstance(m.get("assembly"), dict) else None  # type: ignore[union-attr]
         row["kivvi_kiv2_cn"] = _num((kivvi.get("kiv2") or {}).get("allele_cn"))
         row["kivvi_d4z4_cn"] = _num((kivvi.get("d4z4") or {}).get("allele_cn"))
@@ -907,11 +940,17 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
         if not values:
             continue
         med, mad, outliers = _outliers(values)
+        by_sex: dict[str, dict[str, object]] = {}
+        if key in SEX_METRICS:
+            outliers, by_sex, sex_ref = _outliers_by_sex(values, {str(r["id"]): str(r.get("sex_used") or r.get("sex_inferred") or "") for r in present})
         limit = thr.get(tkey) if tkey else None
         beyond = sorted(k for k, v in values.items() if limit is not None and ((v < limit) if direction == "min" else (v > limit)))
         distributions[key] = {"label": label, "digits": digits, "unit": unit, "values": values, "median": med, "mad": mad,
                               "outliers": outliers, "threshold": limit, "direction": direction, "beyond_threshold": beyond,
                               "below_threshold": beyond if direction == "min" else []}
+        if by_sex:
+            distributions[key]["by_sex"] = by_sex  # type: ignore[index]
+            distributions[key]["outlier_reference"] = sex_ref  # type: ignore[index]
     # cohort stages' own outputs
     callsets: dict[str, object] = {}
     for stage, run in cruns.items():
@@ -1076,6 +1115,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
         for r in present:
             fl = iflags.get(str(r["id"]), [])
             r["flags"] = sorted(set(r["flags"]) | {str(f["code"]) for f in fl})  # type: ignore[arg-type]
+            _note_levels(r, fl)
             r["qc_status"] = _worst([str(r.get("qc_status", "pass"))] + [str(f["severity"]) for f in fl])
             r["identity_status"] = _worst([str(r.get("identity_status", "pass"))] + [str(f["severity"]) for f in fl])
             qr = by_id.get(str(r["id"]))
@@ -1119,6 +1159,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
             fl = mflags.get(str(r["id"]), [])
             if fl:
                 r["flags"] = sorted(set(r["flags"]) | {str(f["code"]) for f in fl})  # type: ignore[arg-type]
+                _note_levels(r, fl)
                 r["qc_status"] = _worst([str(r.get("qc_status", "pass"))] + [str(f["severity"]) for f in fl])
             mr = by_id_m.get(str(r["id"]))
             r["methyl_events"] = _num(mr.get("n_events")) if mr else None
@@ -1133,6 +1174,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
             fl = (deconv.get("flags") or {}).get(str(r["id"]), [])  # type: ignore[union-attr]
             if fl:
                 r["flags"] = sorted(set(r["flags"]) | {str(f["code"]) for f in fl})  # type: ignore[arg-type]
+                _note_levels(r, fl)
                 r["qc_status"] = _worst([str(r.get("qc_status", "pass"))] + [str(f["severity"]) for f in fl])
         msumm: dict[str, dict[str, object]] = me_entry.get("summary") if isinstance(me_entry.get("summary"), dict) else {}  # type: ignore[assignment]
         methylation.update({"flags": mflags, "counts": {"methyl_outlier": sum(1 for fl in mflags.values() if any(f["code"] == "methyl_outlier" for f in fl)),
@@ -1169,6 +1211,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
             fl = tflags.get(str(r["id"]), [])
             if fl:
                 r["flags"] = sorted(set(r["flags"]) | {str(f["code"]) for f in fl})  # type: ignore[arg-type]
+                _note_levels(r, fl)
                 r["qc_status"] = _worst([str(r.get("qc_status", "pass"))] + [str(f["severity"]) for f in fl])
             tr_row = by_id_t.get(str(r["id"]))
             r["tr_outliers"] = _num(tr_row.get("n_outliers")) if tr_row else None
@@ -1387,7 +1430,7 @@ def _tr_html(trd: dict[str, object], ctr: dict[str, object], outlier_dist: dict[
              f"{_esc(sv.fmt(params.get('outlier_min_bp')))} bp and {_esc(sv.fmt(params.get('outlier_mad_min'), 1))} scaled MADs above the cohort's median (the scale "
              "never below one repeat unit), at loci with at least " + _esc(sv.fmt(params.get("outlier_min_called"))) + " called members, and only while "
              "the carriers are few: a locus where many members qualify has a common long allele and lists nobody. The count per member is over the ordinary "
-             "loci; red points lie beyond median + " + _esc(sv.fmt(thr.get("tr_outlier_count_mad_max", 3.0), 1)) + " scaled MADs "
+             "loci; red rings lie beyond median + " + _esc(sv.fmt(thr.get("tr_outlier_count_mad_max", 3.0), 1)) + " scaled MADs "
              "(<code>tr_outlier_count_high</code>, warn). A high count goes with an ancestry that is rare in the cohort and with a lower depth than the "
              "others, more often than with a sample problem; contractions are not scanned.</p>")
     top_loci = (summ.get("outlier_loci", {}).get("n_carriers") or {})
@@ -1426,7 +1469,7 @@ def _methyl_html(meth: dict[str, object], cme: dict[str, object], events_dist: d
                  + sv.strip_or_band([{"label": "methylation events", "points": sorted(events_dist["values"].items()), "outliers": events_dist.get("outliers", []),  # type: ignore[union-attr, attr-defined]
                                       "threshold": None, "beyond": [], "digits": 0, "unit": ""}], width=700)
                  + "<p class='small muted'>Rows of a member's scored profile whose compare_label is HypoMethylated, HyperMethylated, HypoASM or HyperASM, over "
-                   "every label the member carries; red points lie beyond median + 3 MAD (<code>methyl_outlier</code>, warn). A member with many events "
+                   "every label the member carries; red rings lie beyond median + 3 MAD (<code>methyl_outlier</code>, warn). A member with many events "
                    "against a healthy background is the one to look at; a region flagged in many members is a cohort artefact, not many events.</p>")
     genes = summ.get("genes", {}).get("members_with_event", {}) or {}
     types = summ.get("region_type", {}).get("n_events", {}) or {}
@@ -1551,7 +1594,7 @@ def _cell_composition_html(dec: dict[str, object], summ: dict[str, dict[str, dic
     if main and len(members) >= 2:
         body += sv.strip_or_band([{"label": c, "points": sorted((sid, 100 * float((m.get("fractions") or {}).get(c, 0.0))) for sid, m in members.items()),  # type: ignore[union-attr]
                                    "outliers": sorted(flags), "threshold": None, "beyond": [], "digits": 0, "unit": "%"} for c in main], width=700)
-        body += ("<p class='small muted'>The members' fractions for the cell types with a cohort median of 2% or more; red points are the members flagged "
+        body += ("<p class='small muted'>The members' fractions for the cell types with a cohort median of 2% or more; red rings are the members flagged "
                  "below.</p>")
     if flags:
         frows = []
@@ -1585,10 +1628,36 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
     thr: dict[str, float] = d.get("thresholds", {})  # type: ignore[assignment]
     sections: list[tuple[str, str]] = []
     parts: list[str] = []
+    # which members warn or fail in which section: a member counts once per section, under its worst flag there
+    # (a digest from before the flags' severities were kept: every flag as a warning)
+    sec_worst: dict[str, dict[str, str]] = {}
+    sec_codes: dict[str, dict[str, int]] = {}
+    for r in present:
+        levels: dict[str, str] = r.get("flag_levels") or {}  # type: ignore[assignment]
+        for code in r.get("flags", []):  # type: ignore[union-attr]
+            severity = levels.get(str(code), "warn")
+            if severity not in ("warn", "fail"):
+                continue
+            sec = flag_section(str(code), True)
+            mine = sec_worst.setdefault(sec, {})
+            mine[str(r["id"])] = "fail" if "fail" in (severity, mine.get(str(r["id"]))) else "warn"
+            sec_codes.setdefault(sec, {})[str(code)] = sec_codes.setdefault(sec, {}).get(str(code), 0) + 1
+    gg_flagged = list(((callsets.get("cohort_graph_gt") or {}).get("members") or {}).get("flagged") or [])  # type: ignore[union-attr]
+    for sid in gg_flagged:   # graph_gt_missing_rate is listed by its own section, not kept as a member's flag
+        sec_worst.setdefault("sec-graph-gt", {}).setdefault(str(sid), "warn")
+    if gg_flagged:
+        sec_codes.setdefault("sec-graph-gt", {})["graph_gt_missing_rate"] = len(gg_flagged)
+    status_of = {str(r["id"]): str(r.get("qc_status") or "pass") for r in present}
+    sec_worst["sec-members"] = {sid: s for sid, s in status_of.items() if s in ("warn", "fail")}
+    sec_codes["sec-members"] = {s: n for s in ("fail", "warn") for n in [sum(1 for v in status_of.values() if v == s)] if n}
 
-    def add(sec_id: str, title: str, body: str) -> None:
+    def flagged_in(sec_id: str) -> tuple[int, int]:
+        worst = sec_worst.get(sec_id, {})
+        return sum(1 for s in worst.values() if s == "fail"), sum(1 for s in worst.values() if s == "warn")
+
+    def add(sec_id: str, title: str, body: str, *, wide: bool = False, notes: list[tuple[str, str]] | None = None) -> None:
         sections.append((sec_id, title))
-        parts.append(_sec(sec_id, title, body))
+        parts.append(_sec(sec_id, title, body, wide=wide, flags=status_notes(*flagged_in(sec_id)) + (notes or [])))
 
     def link(sid: object) -> Raw:
         return Raw(f'<a href="{_esc(sid)}.summary.html">{_esc(sid)}</a>')
@@ -1618,37 +1687,45 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
     add("sec-members", "Members",
         big_table(["sample", "sex (sheet)", "sex (coverage)", "sex used", "QC", "flags", "depth", "mapped %", "read N50", "SNVs", "indels",
                    "Ts/Tv", "SVs", "block NG50", "TRGT genotyped", "ROH total", "KIV-2 CN", "D4Z4 CN"], member_rows,
-                  what=f"{len(member_rows)} members ({n_flagged} with a QC warning or failure)")
+                  what=f"{len(member_rows)} members ({n_flagged} with a QC warning or failure)",
+                  row_status=[str(r.get("qc_status") or "") for r in present] + [""] * (len(rows) - len(present)))
         + "<p class='small muted'>Click a header to sort; type in the box to keep the rows that mention the text (an id, a flag, 'fail'); "
-        "each sample links to its own page.</p>")
+        "each sample links to its own page.</p>", wide=True)
 
     groups = []
     outlier_rows = []
+    n_outliers = 0
     for key, label, digits, unit, _path, _tkey, direction in MEMBER_METRICS:
         g = dist.get(key)
         if not g:
             continue
         groups.append({"label": label, "points": sorted(g["values"].items()), "outliers": g.get("outliers", []), "threshold": g.get("threshold"),  # type: ignore[union-attr]
                        "beyond": g.get("beyond_threshold", []), "digits": digits, "unit": unit})
+        own: dict[str, object] = g.get("outlier_reference") or {}  # type: ignore[assignment]
         for sid in g.get("outliers", []):  # type: ignore[union-attr]
-            outlier_rows.append([link(sid), label, sv.fmt(g["values"].get(sid), digits, unit), sv.fmt(g.get("median"), digits, unit)])  # type: ignore[union-attr]
+            outlier_rows.append([link(sid), label, sv.fmt(g["values"].get(sid), digits, unit),  # type: ignore[union-attr]
+                                 (sv.fmt(own[sid], digits, unit) + " (median of its sex)") if sid in own else sv.fmt(g.get("median"), digits, unit)])
+            n_outliers += 1
         for sid in g.get("beyond_threshold", g.get("below_threshold", [])):  # type: ignore[union-attr]
             side = "above" if g.get("direction", direction) == "max" else "below"
             outlier_rows.append([link(sid), label, sv.fmt(g["values"].get(sid), digits, unit), f"{side} threshold {sv.fmt(g.get('threshold'), digits, unit)}"])  # type: ignore[union-attr]
     n_members = max((len(g["points"]) for g in groups), default=0)
-    legend = ("One row per metric on its own scale: points are samples (hover for the id), the box is the interquartile range, "
-              "the line the median; red points lie beyond median ± 3 MAD (from four members up), a dashed line marks a QC threshold."
+    by_sex_note = " In the rows that follow the sex chromosomes a member is compared with the members of its own sex."
+    legend = ("One row per metric on its own scale: dots are samples (hover for the id), the box is the interquartile range, "
+              "the line the median; a red ring is a sample beyond median ± 3 MAD (from four members up) or past a QC threshold, which a dashed line marks."
+              + by_sex_note
               if n_members < sv.BAND_FROM else
               f"One row per metric on its own scale, drawn for {n_members} members: the thick line spans the 5th to 95th percentile, "
               "the box the interquartile range, the orange line the median, the small bars under the axis the members per bin; "
-              "only the outliers (beyond median ± 3 MAD) and the threshold failures are drawn as red points (hover for the id); "
-              "a dashed line marks a QC threshold. Every member's value is in the digest JSON.")
+              "only the outliers (beyond median ± 3 MAD) and the threshold failures are drawn, as red rings (hover for the id); "
+              "a dashed line marks a QC threshold. Every member's value is in the digest JSON." + by_sex_note)
     add("sec-distributions", "Distributions across members",
         f"<p class='small muted'>{legend}</p>"
         + sv.strip_or_band(groups, width=700)
         + "<h3>Outliers and threshold failures</h3>"
         + (big_table(["sample", "metric", "value", "reference"], outlier_rows, what=f"{len(outlier_rows)} outliers and threshold failures", open_below=60)
-           if outlier_rows else "<p class='muted'>None.</p>"))
+           if outlier_rows else "<p class='muted'>None.</p>"),
+        wide=True, notes=[("note", f"{n_outliers} outlier{'s' if n_outliers != 1 else ''}")] if n_outliers else None)
 
     sheet_counts: dict[str, int] = sex.get("sheet", {})  # type: ignore[assignment]
     inf_counts: dict[str, int] = sex.get("inferred", {})  # type: ignore[assignment]
@@ -2024,11 +2101,14 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
 
     asm: dict[str, dict[str, object]] = d.get("assembly", {})  # type: ignore[assignment]
     if asm:
-        add("sec-assembly", "Assemblies", _assemblies_html(asm, link, open_below=50))
+        add("sec-assembly", "Assemblies", _assemblies_html(asm, link, open_below=50), wide=True)
 
     versions: dict[str, list[str]] = d.get("versions", {})  # type: ignore[assignment]
     note = f" Members were summarised from ugc-wgw versions {', '.join(versions.get('ugc', []))}." if len(versions.get("ugc_wgw", [])) > 1 else ""
     add("sec-software", "Software and workflow", _software_sections(d.get("provenance", {}), tools, project_url, note))  # type: ignore[arg-type]
 
-    nav = _nav(f"{cid} · {project_name}", sections, member_nav(present))
+    marks = {sec: ("fail" if "fail" in worst.values() else "warn", len(worst),
+                   ", ".join(f"{n} {code}" for code, n in sorted(sec_codes.get(sec, {}).items())))
+             for sec, worst in sec_worst.items() if worst}
+    nav = _nav(f"{cid} · {project_name}", sections, member_nav(present), marks)
     return _page(f"{cid} cohort summary", nav, f"<h1>{_esc(cid)} cohort summary</h1>" + "".join(parts))

@@ -928,6 +928,11 @@ average, and outside the stage HG003's reads with 24 threads took 2 min
 `--memory-preset LOW_MEMORY` (`pbhifiasm_memory_preset`), the contigs
 unchanged.
 
+pblab 20261210 (1.1.0), whose notes list fixes to pbhifiasm's graph and
+index edge cases, gives the same result a third time: HG003 and HG004
+identical to hifiasm's, HG002ds with the one difference and Flagger at
+2.14 % against 1.87 %, 1 min 29 s per member.
+
 What a 20x genome takes, and how often a whole assembly differs, the dev
 machine cannot say: PacBio's figure is minutes on 64 cores at 78 GiB,
 against two hours on 48 cores for hifiasm on the cluster.

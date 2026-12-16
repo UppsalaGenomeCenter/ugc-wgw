@@ -422,7 +422,7 @@ if [ -z "$site" ]; then
   if [ -f "$site_kept" ]; then
     site=$site_kept
     log "site values: $site_kept (kept from the last install; --site FILE replaces it)"
-  elif [ -f "$prefix/current/miniwdl.cfg" ] && grep -qE '"slurm_(partition|account)' "$prefix/current/miniwdl.cfg"; then
+  elif [ -f "$prefix/current/miniwdl.cfg" ] && grep -vE '^[[:space:]]*#' "$prefix/current/miniwdl.cfg" | grep -qE '"slurm_(partition|account)'; then
     die "no --site given, and the installed version ($(readlink "$prefix/current" 2>/dev/null || echo current)) was rendered with a partition or an account: without the site file this version's miniwdl.cfg would have neither, nor the scratch variable and the task limits. Pass --site <the site file of the last install>; it is kept as $site_kept from now on."
   fi
 fi

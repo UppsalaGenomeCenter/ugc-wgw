@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import statistics
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import page_style
 from .config import Config
 from .db import DB, RunRecord
 from .layout import run_files
@@ -123,10 +125,45 @@ def _stats(values: list[float]) -> tuple[str, str, str, str]:
     return (_dur(statistics.median(values)), _dur(statistics.fmean(values)), _dur(max(values)), _dur(sum(values)))
 
 
-def _table(headers: list[str], rows: list[list[object]], cls: str = "sortable") -> str:
-    th = "".join(f"<th>{_esc(h)}</th>" for h in headers)
-    body = "".join("<tr>" + "".join(f"<td>{c if isinstance(c, Raw) else _esc(c)}</td>" for c in r) + "</tr>" for r in rows)
-    return f'<table class="{cls}"><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>'
+_TAG = re.compile(r"<[^>]+>")
+_NUM_CELL = re.compile(r"^[-+]?\d[\d,]*(\.\d+)?(e[-+]?\d+)?\s*(%|x|bp|B|[kMGT]i?(b|B|bp))?(\s*/\s*[-+]?\d[\d,]*(\.\d+)?\s*(%|x|bp|B|[kMGT]i?(b|B|bp))?)*(\s*\(.*\))?$"
+                       r"|^(\d+d ?)?(\d+h ?)?(\d+m ?)?(\d+(\.\d+)?s)?$")
+_EMPTY_CELLS = {"", "–", "-", "NA"}
+
+
+def _cell_text(cell: object) -> str:
+    return html.unescape(_TAG.sub("", cell)).strip() if isinstance(cell, Raw) else ("" if cell is None else str(cell).strip())
+
+
+def _number_columns(rows: list[list[object]]) -> set[int]:
+    """The columns whose cells are numbers as the pages write them ("3,971,501", "2.0 Mb", "99.93%", "17m 27s",
+    "31.6 / 31.2"): at least four in five of the cells that hold anything. They are right-aligned (class num); the
+    page script reads the same forms when it sorts."""
+    seen: dict[int, list[int]] = {}
+    for r in rows:
+        for i, c in enumerate(r):
+            text = _cell_text(c)
+            if text in _EMPTY_CELLS:
+                continue
+            n = seen.setdefault(i, [0, 0])
+            n[0] += 1
+            n[1] += 1 if _NUM_CELL.match(text) else 0
+    return {i for i, (n, k) in seen.items() if k * 5 >= n * 4}
+
+
+def _table(headers: list[str], rows: list[list[object]], cls: str = "sortable", *, row_status: list[str] | None = None) -> str:
+    """A table. `row_status` gives a row its QC status ("warn", "fail"; anything else: none), drawn as an edge on
+    its first cell."""
+    num = _number_columns(rows)
+    num_attr = ' class="num"'
+    th = "".join(f"<th{num_attr if i in num else ''}>{_esc(h)}</th>" for i, h in enumerate(headers))
+    body = []
+    for j, r in enumerate(rows):
+        status = row_status[j] if row_status and j < len(row_status) and row_status[j] in ("warn", "fail") else ""
+        row_attr = f' data-status="{status}"' if status else ""
+        body.append(f"<tr{row_attr}>" + "".join(f"<td{num_attr if i in num else ''}>{c if isinstance(c, Raw) else _esc(c)}</td>" for i, c in enumerate(r)) + "</tr>")
+    # in a box of its own that scrolls sideways: a table wider than the page does not push the page wider
+    return f'<div class="wrap"><table class="{cls}"><thead><tr>{th}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
 
 
 class Raw(str):
@@ -136,16 +173,17 @@ class Raw(str):
 BIG_TABLE_FROM = 100   # rows from which big_table() collapses a table and adds a filter box
 
 
-def big_table(headers: list[str], rows: list[list[object]], *, what: str, open_below: int = BIG_TABLE_FROM) -> str:
+def big_table(headers: list[str], rows: list[list[object]], *, what: str, open_below: int = BIG_TABLE_FROM,
+              row_status: list[str] | None = None) -> str:
     """A sortable table that stays inline below `open_below` rows and otherwise folds into <details> with a
     type-to-filter box (JS: rows whose text does not contain the typed text are hidden). `what` names the rows
     in the summary line ("864 members (462 with a QC warning)")."""
-    table = _table(headers, rows)
+    table = _table(headers, rows, row_status=row_status)
     if len(rows) < open_below:
-        return '<div class="wrap">' + table + "</div>"
+        return table
     return (f"<details><summary>{_esc(what)}: click to open; sortable, type to filter</summary>"
             f'<input class="filter" type="search" placeholder="filter rows (id, stage, status, flag...)" aria-label="filter rows">'
-            f'<div class="wrap">{table}</div></details>')
+            f'{table}</details>')
 
 
 def _nice_tick(span: float) -> float:
@@ -357,33 +395,8 @@ def progress_svg(events: list[dict[str, object]]) -> str:
 
 # ---- the page --------------------------------------------------------------------------
 
-CSS = """
-:root{--bg:#f7f8f9;--fg:#1d2329;--muted:#5a6470;--line:#d6dbe0;--panel:#ffffff;--head:#eaeef2;--zebra:#f2f4f6;--accent:#1d5f6f;--grid:#d6dbe0}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#15191d;--fg:#e4e8ec;--muted:#9aa5b1;--line:#333b44;--panel:#1c2126;--head:#232a31;--zebra:#1a1f24;--accent:#6fb7c7;--grid:#333b44}}
-:root[data-theme="dark"]{--bg:#15191d;--fg:#e4e8ec;--muted:#9aa5b1;--line:#333b44;--panel:#1c2126;--head:#232a31;--zebra:#1a1f24;--accent:#6fb7c7;--grid:#333b44}
-body{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;margin:0;padding:24px 16px 48px;color:var(--fg);background:var(--bg);max-width:1200px;font-variant-numeric:tabular-nums}
-h1{font-size:22px;margin:0 0 4px;letter-spacing:-0.01em}h3{font-size:13px;margin:18px 0 4px;color:var(--muted)}h2{font-size:15px;margin-top:36px;border-bottom:1px solid var(--line);padding-bottom:4px;color:var(--accent);text-transform:uppercase;letter-spacing:0.06em}
-p{max-width:70ch}table{border-collapse:collapse;font-size:12px;margin:8px 0;background:var(--panel)}th,td{border:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top}
-th{background:var(--head);cursor:pointer;user-select:none;font-weight:600}tr:nth-child(even) td{background:var(--zebra)}
-.cards{display:flex;flex-wrap:wrap;gap:12px}.card{border:1px solid var(--line);background:var(--panel);padding:8px 14px;min-width:120px}
-.card b{display:block;font-size:20px}.muted{color:var(--muted)}code{font-size:11px}.wrap{overflow-x:auto}
-.kind-transient{color:#1565c0}.kind-resource{color:#ef6c00}.kind-input{color:#8e24aa}.kind-tool{color:#c62828}
-details summary{cursor:pointer}a{color:var(--accent)}
-input.filter{margin:8px 0 4px;padding:4px 8px;width:320px;max-width:100%;font-size:12px;border:1px solid var(--line);border-radius:3px;background:var(--panel);color:var(--fg)}
-svg text{fill:var(--muted)}svg line{stroke:var(--grid)}
-"""
-
-JS = """
-document.querySelectorAll('table.sortable th').forEach(function(th){th.addEventListener('click',function(){
-var t=th.closest('table'),i=Array.from(th.parentNode.children).indexOf(th),rows=Array.from(t.tBodies[0].rows);
-var asc=!(th.dataset.asc==='1');th.dataset.asc=asc?'1':'0';
-rows.sort(function(a,b){var x=a.cells[i].textContent,y=b.cells[i].textContent,nx=parseFloat(x),ny=parseFloat(y);
-var c=(!isNaN(nx)&&!isNaN(ny))?nx-ny:x.localeCompare(y);return asc?c:-c;});
-rows.forEach(function(r){t.tBodies[0].appendChild(r);});});});
-document.querySelectorAll('input.filter').forEach(function(inp){var t=inp.parentNode.querySelector('table');if(!t)return;
-inp.addEventListener('input',function(){var q=inp.value.toLowerCase();Array.from(t.tBodies[0].rows).forEach(function(r){
-r.hidden=q!==''&&r.textContent.toLowerCase().indexOf(q)<0;});});});
-"""
+# the stylesheet, the script and the theme switch are shared with the summary pages
+CSS, JS = page_style.CSS, page_style.JS
 
 
 def _dict_table(rows: list[dict[str, object]]) -> str:
@@ -411,7 +424,7 @@ def _dict_big_table(rows: list[dict[str, object]], *, what: str) -> str:
     if len(body) < BIG_TABLE_FROM:
         return '<div class="wrap">' + _dict_table(rows) + "</div>"
     return (big_table(cols, [[r.get(c, "") for c in cols] for r in body], what=f"{len(body)} {what}")
-            + ('<div class="wrap">' + _table(cols, [[r.get(c, "") for c in cols] for r in tail], cls="") + "</div>" if tail else ""))
+            + (_table(cols, [[r.get(c, "") for c in cols] for r in tail], cls="") if tail else ""))
 
 
 def usage_section(summary: usage_mod.Summary, prices: Prices, basis: str, *, mode: str | None, sizes: bool) -> str:
@@ -531,7 +544,7 @@ def render(cfg: Config, code: CodeInfo, reports: list[RunReport], *, ugc_wgw_ver
             manifest_link = f'<a href="file://{_esc(files.manifest)}">manifest</a>'
         kind = r.run.error_kind or ""
         run_rows.append([r.run.subject_id, r.run.subject_type, r.run.stage, r.run.mode, r.run.attempt,
-                         Raw(f'<span style="color:{STATUS_COLOR.get(r.run.status, "#333")}">{_esc(r.run.status)}</span>'),
+                         Raw(f'<span class="run-{_esc(r.run.status)}">{_esc(r.run.status)}</span>'),
                          Raw(f'<span class="kind-{_esc(kind)}">{_esc(kind)}</span>'), r.run.started_at or "", _dur(r.duration),
                          "" if r.run.exit_code is None else r.run.exit_code,
                          f"{len(r.tasks)} ({sum(1 for t in r.tasks if t.cached)} cached)",
@@ -587,12 +600,12 @@ def render(cfg: Config, code: CodeInfo, reports: list[RunReport], *, ugc_wgw_ver
     header = (f"<h1>{_esc(name)} run report</h1><p class='muted'>{_esc(cfg.project_dir)} · results {_esc(cfg.results_dir)} · "
               f"{_esc(scope)} · generated {utc_now()}</p>")
     prov_rows = [["ugc-pacbio-wgw", f"{code.version} ({code.git_commit})"]]
-    for name, src in sorted(code.upstream.items()):
+    for up_name, src in sorted(code.upstream.items()):
         if isinstance(src, dict):
-            prov_rows.append([f"upstream {name}", f"{src.get('tag', '')} ({str(src.get('commit', ''))[:12]})"])
-    for name, b in sorted(code.references.items()):
+            prov_rows.append([f"upstream {up_name}", f"{src.get('tag', '')} ({str(src.get('commit', ''))[:12]})"])
+    for ref_name, b in sorted(code.references.items()):
         if isinstance(b, dict):
-            prov_rows.append([f"reference bundle {name}", str(b.get("version", ""))])
+            prov_rows.append([f"reference bundle {ref_name}", str(b.get("version", ""))])
     for k, v in sorted(engine.items()):
         prov_rows.append([f"engine {k}", str(v)])
     # what the install's miniwdl.cfg says about where tasks run: the container backend, the node-local scratch
@@ -611,18 +624,20 @@ def render(cfg: Config, code: CodeInfo, reports: list[RunReport], *, ugc_wgw_ver
     prov_rows.append(["containers", f"{len(code.containers)} image digests (see the manifests)"])
 
     parts = [
-        f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>{_esc(name)} run report</title>",
-        f"<style>{CSS}</style></head><body>", header, cards_html,
+        f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>{_esc(name)} run report</title>",
+        f"<style>{CSS}</style><script>{page_style.HEAD_JS}</script></head><body>",
+        page_style.THEME_SWITCH.replace('class="theme-switch"', 'class="theme-switch top"', 1), header, cards_html,
         section("Provenance", _table(["what", "value"], prov_rows, cls="")),
-        section("Stages", '<div class="wrap">' + _table(["stage", "runs", "subjects done", "success", "failed", "cancelled", "active",
-                                                          "re-attempts", "median", "mean", "max", "total", "tasks", "cached"], stage_rows) + "</div>"),
+        section("Stages", _table(["stage", "runs", "subjects done", "success", "failed", "cancelled", "active",
+                                                          "re-attempts", "median", "mean", "max", "total", "tasks", "cached"], stage_rows)),
         section("Resource usage", usage_section(summary, prices, basis, mode=mode, sizes=sizes)),
         section("Timeline", '<div class="wrap">' + timeline_svg(reports) + "</div>"),
         section("Concurrency", '<div class="wrap">' + concurrency_svg(reports) + "</div>"),
         section("Progress over time", '<div class="wrap">' + progress_svg(events) + "</div>"),
         section("Slowest tasks (median wall time, cache hits excluded)", '<div class="wrap">' + bars_svg(slowest[:20]) + "</div>"),
-        section("Tasks", '<div class="wrap">' + _table(["task", "calls", "cached", "miniwdl retries", "failed", "median", "mean",
-                                                         "max", "total", "cpu requested→granted (n)", "policy (n)"], task_rows) + "</div>"),
+        section("Tasks", _table(["task", "calls", "cached", "miniwdl retries", "failed", "median", "mean",
+                                                         "max", "total", "cpu requested→granted (n)", "policy (n)"], task_rows)),
         section("Runs", big_table(["subject", "type", "stage", "mode", "attempt", "status", "kind", "started",
                                    "duration", "exit", "tasks", "slurm jobs", "accounting", "out size", "manifest", "message"], run_rows,
                                   what=f"{len(run_rows)} runs ({sum(1 for r in reports if r.run.status in ('failed', 'cancelled'))} failed or cancelled)")),

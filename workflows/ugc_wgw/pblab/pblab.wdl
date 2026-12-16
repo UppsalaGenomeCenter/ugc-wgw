@@ -2,7 +2,7 @@ version 1.0
 
 # ugc-pacbio-wgw — pblab's preview tools as tasks: pbalign alignment to the reference (pbweave until pblab 20261021) and to the sample's own assembly, pbdv small-variant calling (GPU and CPU) and pbhifiasm assembly, with the shims that make their outputs what pbmm2's, upstream's DeepVariant and our hifiasm tasks deliver
 # origin: none
-# see docs/DESIGN.md §17 (pblab 20261021; 20261126b, 2026-11-28; 20261201b, 2026-12-02; 20261204, 2026-12-04), §18 (2026-11-11, 2026-11-28, 2026-12-02, 2026-12-04); docs/ENTRYPOINTS.md §3, §4, §8
+# see docs/DESIGN.md §17 (pblab 20261021; 20261126b, 2026-11-28; 20261201b, 2026-12-02; 20261204, 2026-12-04; 20261210, 2026-12-16), §18 (2026-11-11, 2026-11-28, 2026-12-02, 2026-12-04, 2026-12-16); docs/ENTRYPOINTS.md §3, §4, §8
 
 import "../../../vendor/hifi-human-wgs-wdl/workflows/wdl-common/wdl/structs.wdl"
 
@@ -143,7 +143,7 @@ task ugc_wgw_pbalign_align {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:8c44b1e2e58574f403f89fb38ff50ab37947ecdc6e25910fe4491a6bd6b0267c"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:2dc386b728126b43d5360d7e3504858fd5898c0cbeeabf75308831eb6c2bb34c"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -269,7 +269,7 @@ task ugc_wgw_pbdv_call_gpu {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:8c44b1e2e58574f403f89fb38ff50ab37947ecdc6e25910fe4491a6bd6b0267c"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:2dc386b728126b43d5360d7e3504858fd5898c0cbeeabf75308831eb6c2bb34c"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -392,7 +392,7 @@ task ugc_wgw_pbdv_call_cpu {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:8c44b1e2e58574f403f89fb38ff50ab37947ecdc6e25910fe4491a6bd6b0267c"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:2dc386b728126b43d5360d7e3504858fd5898c0cbeeabf75308831eb6c2bb34c"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -508,7 +508,7 @@ task ugc_wgw_pbhifiasm_assemble {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:8c44b1e2e58574f403f89fb38ff50ab37947ecdc6e25910fe4491a6bd6b0267c"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:2dc386b728126b43d5360d7e3504858fd5898c0cbeeabf75308831eb6c2bb34c"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"
@@ -617,7 +617,7 @@ task ugc_wgw_pbalign_align_asm {
   }
 
   runtime {
-    docker: "~{ugc_wgw_container_registry}/pblab@sha256:8c44b1e2e58574f403f89fb38ff50ab37947ecdc6e25910fe4491a6bd6b0267c"
+    docker: "~{ugc_wgw_container_registry}/pblab@sha256:2dc386b728126b43d5360d7e3504858fd5898c0cbeeabf75308831eb6c2bb34c"
     cpu: threads
     memory: "~{mem_gb} GiB"
     disk: "~{disk_size} GB"

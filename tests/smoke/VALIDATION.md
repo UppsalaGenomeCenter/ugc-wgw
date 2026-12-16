@@ -85,6 +85,13 @@ with the tie fix of 20261130b, pbdv on a GPU. The scores are those of
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-02 | 0.28.0 | v4.1.0 | HG002 singleton (chr20, pbalign) | pbdv (gpu; DeepVariant 1.10.0 model) | sawfish 2.3.1 | 0.9979 / 0.9988 / 0.9984 | 0.9516 / 0.9488 / 0.9502 | 0.8067 / 0.8668 / 0.8357 | 0.9239 / 0.9284 / 0.9261 | 0.9091 |
 
+pblab 20261210 (1.1.0; `run.sh eval pblab`): the scores of the three
+releases before it.
+
+| date | ugc-wgw | upstream | run | small-variant caller | SV caller | SNV R / P / F1 | indel R / P / F1 | SV bench R / P / F1 | SV refine R / P / F1 | SV GT concordance (bench) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-16 | 1.1.0 | v4.1.0 | HG002 singleton (chr20, pbalign) | pbdv (gpu; DeepVariant 1.10.0 model) | sawfish 2.3.1 | 0.9979 / 0.9988 / 0.9984 | 0.9516 / 0.9488 / 0.9502 | 0.8067 / 0.8668 / 0.8357 | 0.9239 / 0.9284 / 0.9261 | 0.9091 |
+
 pblab 20261204 (after 0.30.0; `run.sh eval pblab`): a faster pbalign that
 places every read where 20261201b did, a new pbdv build. The scores are
 the same once more.

@@ -7,6 +7,39 @@ explanation of an analysis lives. The pages are self-contained HTML:
 inline styles and charts, nothing fetched from the network, so they can be
 copied and mailed.
 
+## What the marks mean
+
+The same marks are used on every page (since 1.1.0), and none of them
+relies on colour alone:
+
+| Mark | Meaning |
+|---|---|
+| A full red pill, `fail` | A check failed. In the list of members: a red square. |
+| An outlined orange pill, `warn` | A warning. In the list of members: an orange ring. |
+| A pale green pill, `pass` | Every check passed. In the list: a small green dot. |
+| A red edge (wide) or an orange edge (narrow) on a table row | The row's member or flag fails or warns. |
+| A red band, or a hatched orange band, in the list of sections | The section holds something that fails, or only warns. The number beside it counts the members concerned (on a sample page: the flags); the tooltip names the flags. |
+| The same counts under a section's name | "2 fail", "1 warn": members flagged in this section. A grey note ("13 outliers") is information, not a status. |
+| A red ring in a chart | A member beyond the cohort's spread or past a threshold; a member within it is a dot. |
+
+The list of sections on the left is drawn as a chromosome: one band per
+section, with a frame on the band of the section in view. Bands take a
+colour only for a status. In a narrow window the list moves to the top of
+the page. The name of a section stays in view beside its content while
+you scroll; the widest sections (the members, the distributions, the
+assemblies) keep it in a bar above them and use the whole width.
+
+**Light and dark.** The pages follow the system setting; the switch at
+the top of the list (Auto, Light, Dark) overrides it. The choice is kept
+in the browser and handed to the next page of the report in its link.
+Printed pages are always light.
+
+**Tables.** Click a header to sort by it, click again to reverse; the
+header can also be reached with the Tab key and sorted with Enter. Numbers
+sort as numbers whatever their form (`3,971,501`, `2.0 Mb`, `648 kb`,
+`99.93%`, `17m 27s`); an empty cell sorts last. A table that is wider
+than the window scrolls sideways on its own.
+
 ## A reading order for a new cohort
 
 1. **Overview of the cohort page.** The cards (members, with results, QC
@@ -26,11 +59,12 @@ copied and mailed.
 
 ### Finding a member
 
-The menu on the left holds the section links and, below them, every
-member with a dot for its QC status (red fail, orange warn). The box above
-the list narrows it as you type an id, a status or a flag name (`fail`,
-`related_hub`, `gos_08`, and the name of a tool for members that were not
-made with the default ones); Enter opens the first match.
+The list on the left holds the sections and, below them, every member
+with a mark for its QC status (a red square for fail, an orange ring for
+warn). The box above the members narrows the list as you type an id, a
+status or a flag name (`fail`, `related_hub`, the start of an id, and the
+name of a tool for members that were not made with the default ones);
+Enter opens the first match.
 
 ### Overview and members
 
@@ -40,15 +74,29 @@ the members were made with more than one aligner or small-variant caller
 (nothing is refused for it; joint calls, frequencies and outlier
 statistics can show the difference as a batch effect). The members table
 has one row per member with its QC status and flags and the main numbers;
-click a header to sort, type in its box to filter, each id links to the
-sample page.
+click a header to sort, type in its box to filter (the box appears from
+100 members), each id links to the sample page.
 
 ### Distributions across members
 
 Every metric on its own scale: the median, the interquartile box, the
-members beyond the median ± 3 scaled MADs in red, QC thresholds as dashed
-lines. Above 150 members the points become a band with only the outliers
-drawn. The assembly metrics are part of it when the cohort has assemblies.
+members beyond the median ± 3 scaled MADs or past a threshold as red
+rings, QC thresholds as dashed lines. Above 150 members the points become
+a band with only the outliers drawn. The assembly metrics are part of it
+when the cohort has assemblies.
+
+The four rows that follow the sex chromosomes (chrX and chrY depth over
+the autosomes, the assembly's chrX and chrY fractions) hold two
+populations, so a member is compared with the members of its own sex
+(since 1.1.0; before, a small cohort with more members of one sex listed
+every member of the other). The table below the chart names the median a
+member was compared with.
+
+The count under the section's name and in the list of sections is the
+members that fail a threshold shown here (depth, mapped reads, read
+quality). The outliers are counted in a grey note: in a large cohort
+there are always some, and an outlier is a member to look at, not a
+failure.
 
 ### Sex consistency
 

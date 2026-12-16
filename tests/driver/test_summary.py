@@ -1235,9 +1235,9 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertIn('class="navfilter"', nav)
         self.assertEqual(summary.member_nav([]), "")
         page = summary._page("t", summary._nav("b", [("sec-a", "A")], nav), "<p>x</p>")
-        self.assertIn("input.navfilter", page.split("<script>")[1])
+        self.assertIn("input.navfilter", page.split("<script>")[-1])
         plain = summary._page("t", summary._nav("b", [("sec-a", "A")]), "<p>x</p>")
-        self.assertNotIn("navfilter", plain.split("<script>")[1])
+        self.assertNotIn("navfilter", plain.split("<script>")[-1])
         self.assertLess(len(nav) / 1000, 220)   # bytes per member
 
     def test_cohort_page(self):
@@ -1251,6 +1251,22 @@ class SummaryEndToEnd(unittest.TestCase):
                        "Pharmacogenomics (StarPhase)", "HLA (StarPhase)", "mitorsaw unexplained fraction"):
             self.assertIn(needle, text, needle)
         cd = json.loads((self.out_dir / "C1.summary.json").read_text())
+        # the design: the members' flags (S1 sex_mismatch and tool_status, S2 tool_status: warnings) mark their sections in
+        # the side list and under the section names; the member table's rows carry the status; the wide sections are marked
+        self.assertEqual({r["id"]: r["flag_levels"] for r in cd["members"]}["S1"], {"messages": "info", "sex_mismatch": "warn", "tool_status": "warn"})
+        for needle in ('<a href="#sec-sex" data-status="warn" title="1 sex_mismatch">Sex consistency<span class="n">1</span></a>',
+                       '<a href="#sec-targeted" data-status="warn" title="2 tool_status">Targeted callers<span class="n">2</span></a>',
+                       'data-status="warn" title="2 warn">Members<span class="n">2</span></a>',
+                       '<section id="sec-members" class="wide"><header class="sec-head"><h2>Members</h2><p class="sec-flags"><span class="warn">2 warn</span></p>',
+                       '<section id="sec-distributions" class="wide">', '<tr data-status="warn"><td><a href="S1.summary.html">S1</a></td>',
+                       '<th class="num">depth</th>', 'class="theme-switch"'):
+            self.assertIn(needle, text, needle)
+        self.assertNotIn('<a href="#sec-overview" data-status', text)
+        s1 = (self.out_dir / "S1.summary.html").read_text()
+        for needle in ('<a href="#sec-coverage" data-status="warn" title="sex_mismatch">Coverage<span class="n">1</span></a>',
+                       '<a href="#sec-targeted" data-status="warn" title="tool_status">Targeted callers<span class="n">1</span></a>',
+                       '<section id="sec-overview"><header class="sec-head"><h2>Overview</h2><p class="sec-flags"><span class="warn">2 warn</span></p>'):
+            self.assertIn(needle, s1, needle)
         # the page's frequency tables are the export's
         from ugc_wgw import export
         members = {sid: json.loads((self.out_dir / f"{sid}.summary.json").read_text()) for sid in ("S1", "S2")}
@@ -1268,7 +1284,7 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertEqual((mq["n_islands"], [(r["gene_symbol"], r["n_pairs"]) for r in mq["islands"]]), (2, [("HTT", "3"), ("ATN1", "1")]))
         self.assertEqual(mq["summary"]["inflation"]["lambda_far"], 1.01)
         self.assertGreater(mq["mqtl_pairs"]["bytes"], 0)
-        for needle in ('id="sec-mqtl"', "Variants and methylation (cohort_mqtl)", "A research screen, not a diagnostic result", "pairs at q ≤ 0.05",
+        for needle in ('id="sec-mqtl"', "Variants and methylation <small>cohort_mqtl</small>", "A research screen, not a diagnostic result", "pairs at q ≤ 0.05",
                        "islands with a pair at q ≤ 0.05", "inflation, far pairs (the null)", "inflation, tested pairs",
                        "Covariates in the model: sex, granulocyte", "chr4:3074000-3075200", "HTT", "-11.2 per allele",
                        "0.034 per bp", "pairs at the rate", "islands not tested", "little spread", "small variants are not tested",
@@ -1293,7 +1309,7 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertEqual(cd["callsets"]["cohort_qc"]["summary"]["members"]["n"]["total"], 2)
         self.assertEqual([r["sex_used"] for r in cd["members"]], ["MALE", "FEMALE"])
         self.assertEqual(cd["sex"]["sources"], {"declared": 2})
-        for needle in ('id="sec-identity"', "Identity (cohort_qc)", "Pairs worth a look", "somalier (chrX)", "used by the run", "Relatedness of every pair"):
+        for needle in ('id="sec-identity"', "Identity <small>cohort_qc</small>", "Pairs worth a look", "somalier (chrX)", "used by the run", "Relatedness of every pair"):
             self.assertIn(needle, text, needle)
         s1 = self.check_html(self.out_dir / "S1.summary.html")
         self.assertIn("Identity in cohort C1", s1)
@@ -1412,7 +1428,7 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertEqual(g["nonref_node"], [3 * 1100, 3 * 1200])
         self.assertEqual(cd["distributions"]["asm_pav_sv_pass"]["values"]["S1"], 1162)
         text = self.check_html(self.tmp / "asm" / "C1.summary.html")
-        for needle in ('id="sec-pangenome"', "Pangenome graph (cohort_pangenome)", "Per chromosome", "Contigs binned by the split",
+        for needle in ('id="sec-pangenome"', "Pangenome graph <small>cohort_pangenome</small>", "Per chromosome", "Contigs binned by the split",
                        "truvari bench", "Allele frequencies of the vcfwave VCF", "cohort_freq has not run", "not haplotypes",
                        "graph / reference", "Shortest haplotype as a fraction", "genotype concordance", "assigned bp h1 / h2",
                        "2 assemblies (one row per member", "PAV SNVs / indels", "karyotype from the assembly", "assembly: Flagger non-Hap %",
@@ -1795,7 +1811,7 @@ class TandemRepeatEndToEnd(unittest.TestCase):
         self.assertNotIn("screen", cd["callsets"]["cohort_tr"])          # the findings live in the block, once
         self.assertEqual(len(cd["callsets"]["cohort_tr"]["screen_loci"]), 2)
         page = (self.out_dir / "C1.summary.html").read_text()
-        for needle in ("Tandem repeats (cohort_tr)", "A research screen, not a diagnostic result", "Disease-locus screen (STRchive thresholds)",
+        for needle in ("Tandem repeats <small>cohort_tr</small>", "A research screen, not a diagnostic result", "Disease-locus screen (STRchive thresholds)",
                        "Named loci", "Loci with the most outlier members", "few_uncalled", "CC BY 4.0", "tr_outlier_count_high",
                        "Member x locus rows by class: normal 7"):
             self.assertIn(needle, page, needle)
@@ -1870,7 +1886,7 @@ class MethylationEndToEnd(unittest.TestCase):
         self.assertEqual(cd["methylation"]["counts"], {"methyl_outlier": 0, "cell_composition_outlier": 0})   # 0,1,1,1,1: median 1, MAD 0 -> nobody flagged
         self.assertIn("methyl_events", cd["distributions"])
         page = (self.out_dir / "C1.summary.html").read_text()
-        self.assertIn("Methylation (cohort_methyl)", page)
+        self.assertIn("Methylation <small>cohort_methyl</small>", page)
         self.assertIn("Genes with the most members carrying an event", page)
         self.assertIn("Events in the genes of interest", page)
         self.assertIn("Imprinting screen (methbat report)", page)

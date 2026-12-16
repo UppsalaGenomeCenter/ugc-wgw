@@ -5,6 +5,44 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.1.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references as 1.0.1. One
+image changed: the optional pblab tools are release 20261210.
+
+**A new look for the pages, and tables that sort correctly.** No task
+of the default tools changes; make the pages again with `ugc-wgw
+summary`. A stage submitted again at 1.1.0 replays from the call cache
+in joint mode and in the assembly stages. A standalone run
+(`singleton`) submitted again computes phasing and what follows it
+again, because the new image of the optional pblab tools changes the
+engine's key for the read part of the workflow; a standalone project
+that does not want that submits its later stages with `--any-version`
+and keeps the members' results it has.
+
+- The summary pages, the run report and the ranking page share one
+  design with a light and a dark theme (a switch; the system setting by
+  default). The list of sections is drawn as a banded chromosome whose
+  bands show which sections hold a failure or a warning and for how
+  many members. A status is never told by colour alone: fail is a full
+  pill, warn an outlined one; in charts an outlier is a ring. Guide
+  chapter 14 has the legend.
+- **Fix:** tables sorted number columns with a separator or a unit
+  wrongly (`3,971,501` as 3; `2.0 Mb` below `648 kb`).
+- **Fix:** outliers of the chrX and chrY ratios are looked for within
+  each sex; a cohort with more members of one sex listed every member
+  of the other.
+- **Fix:** long labels in the distribution charts were cut off.
+- **Fix:** the installer refused a second install without `--site`
+  into an activated prefix that had been installed without one.
+
+### Details
+
+pblab 20261210 (pbalign `ef4d30c`, pbhifiasm `3e6762c`, pbdv
+unchanged) gives the figures of 20261204 in the three evaluations of
+the smoke test; the tools stay optional.
+
 ## 1.0.1
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

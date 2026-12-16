@@ -409,6 +409,41 @@ assemblies and a hundred-member whole-genome graph (chapter 15):
   for small tasks that a fresh install gets (chapter 12) are in
   `code/backends/hpc/resources.tsv.example` of the new version.
 
+## 1.1.0: the pages' new look
+
+1.1.0 changes how the pages look and nothing a workflow computes.
+
+- **No task of the default tools changes.** The one image that changed
+  is the optional pblab tools' (release 20261210): a project that
+  chose pbalign, pbdv or pbhifiasm computes those tasks again when
+  their stage is submitted.
+- **What replays when a stage is submitted again at 1.1.0.** In joint
+  mode (`upstream`, `downstream`, the cohort stages) and in the
+  assembly stages: everything. In standalone mode a `singleton` run
+  replays alignment and calling and computes phasing and everything
+  after it again, and the standalone cohort stages with it: the read
+  part of the workflow imports the pblab tasks, their image changed,
+  and inside one run the steps after it then read from the new run's
+  folder. This holds for every release that changes the pblab image.
+  A submit at the new version goes through every stage (chapter 06,
+  "Versions and `--any-version`"), so a standalone project that
+  submits its cohort at 1.1.0 computes those steps for every member.
+  To keep the members' results as they are, submit the cohort stages
+  with `--any-version`.
+- **Pages are made again with `ugc-wgw summary`**, for any results,
+  whatever version made them. Nothing is recomputed for it: the page
+  code reads the same per-sample digests. Chapter 14 says what the new
+  marks mean.
+- **Two things read differently on a page made again.** A table sorts
+  its number columns correctly (before, `3,971,501` sorted as 3). And
+  the outliers of the four sex-chromosome rows of the distributions
+  are looked for within each sex, so a cohort that listed every member
+  of one sex there lists only the odd ones.
+- **An install into a prefix that was installed without `--site`** and
+  activated is no longer refused when the next install also has no
+  `--site` (the check mistook a comment of the configuration for a
+  site value).
+
 ## When to re-initialise instead
 
 - The new bundle changes `config.json`'s schema (the driver refuses to load

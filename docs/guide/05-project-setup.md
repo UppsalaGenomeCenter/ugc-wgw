@@ -169,7 +169,7 @@ win over it. The same holds for the `aligner` key.
 
 ### Choosing pblab's tools (preview)
 
-PacBio's pblab release (20261204 in this version) ships an aligner,
+PacBio's pblab release (20261210 in this version) ships an aligner,
 pbalign (called pbweave until release 20261021), pbdv, a reimplementation
 of DeepVariant 1.10.0's PacBio model, and pbhifiasm, a reimplementation of
 hifiasm. Its authors call it early access: a research project, not a

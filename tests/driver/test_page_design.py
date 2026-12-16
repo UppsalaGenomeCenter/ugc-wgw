@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ugc_wgw import page_style, report, summary, summary_cohort
+from ugc_wgw import page_help, page_style, report, summary, summary_cohort
+from ugc_wgw import summary_parsers as sp
 from ugc_wgw import summary_svg as sv
 from ugc_wgw.report import Raw, _table
 
@@ -146,6 +147,272 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(svg.count('<circle class="bad"'), 2)     # the outlier and the member past the threshold
         short = sv.strip([{"label": "depth", "points": [("a", 1.0), ("b", 2.0)]}], width=700, label_w=170)
         self.assertIn('<text x="164"', short)
+
+
+class HelpTest(unittest.TestCase):
+    def test_flag_words_are_the_guides(self):
+        """The pages say about a flag what guide chapter 13 says, word for word: one text, kept in two places."""
+        guide = {}
+        for line in (Path(__file__).resolve().parents[2] / "docs" / "guide" / "13-qc-flags.md").read_text().splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if line.startswith("| `") and len(cells) == 5:
+                guide[cells[0].strip("`")] = (cells[2], cells[4])
+        self.assertEqual(page_help.FLAG_HELP, guide)
+        self.assertGreater(len(guide), 20)
+        self.assertEqual(page_help.inline("check `het_outlier` & <b>"), "check <code>het_outlier</code> &amp; &lt;b&gt;")
+
+    def test_every_metric_and_flag_has_words(self):
+        self.assertEqual(set(page_help.METRIC_HELP), {m[0] for m in summary_cohort.MEMBER_METRICS})
+        for code in summary.FLAG_SECTIONS:
+            if code != "graph_gt_missing_rate":                    # a list of the cohort page, not a member's flag
+                self.assertIn(code, page_help.FLAG_HELP, code)
+        for code, (what, do) in page_help.FLAG_HELP.items():
+            self.assertTrue(what.endswith(".") and do.endswith("."), code)
+
+
+class ContextTest(unittest.TestCase):
+    def cdigest(self):
+        values = {f"m{i}": 20.0 + i for i in range(11)}            # 20 .. 30
+        chrx = {f"m{i}": (0.5 if i % 2 else 1.0) + i / 1000 for i in range(11)}
+        return {"members": [{"id": f"m{i}", "present": True, "sex_used": "MALE" if i % 2 else "FEMALE"} for i in range(11)],
+                "distributions": {"depth_mean": {"values": values, "threshold": 22.0, "outliers": [], "beyond_threshold": ["m0", "m1"]},
+                                  "chrx_ratio": {"values": chrx, "threshold": None, "outliers": ["m3"], "beyond_threshold": []}}}
+
+    def test_member_context(self):
+        ctx = summary_cohort.member_context(self.cdigest())
+        depth = {sid: rows[0] for sid, rows in ctx.items()}
+        self.assertEqual([depth[s]["pct"] for s in ("m0", "m5", "m10")], [0.0, 50.0, 100.0])
+        self.assertEqual((depth["m5"]["med"], depth["m5"]["lo"], depth["m5"]["hi"], depth["m5"]["n"], depth["m5"]["of"]), (25.0, 20.0, 30.0, 11, "11 members"))
+        self.assertTrue(depth["m0"]["flagged"] and not depth["m5"]["flagged"])
+        self.assertEqual(depth["m5"]["help"], page_help.METRIC_HELP["depth_mean"])
+        chrx = {sid: rows[1] for sid, rows in ctx.items()}
+        self.assertEqual((chrx["m1"]["n"], chrx["m1"]["of"], chrx["m0"]["n"], chrx["m0"]["of"]), (5, "5 male members", 6, "6 female members"))
+        self.assertEqual((chrx["m1"]["pct"], chrx["m9"]["pct"], chrx["m3"]["flagged"]), (0.0, 100.0, True))   # among its own sex
+        self.assertLess(chrx["m9"]["hi"], 0.6)
+
+    def test_context_chart(self):
+        rows = summary_cohort.member_context(self.cdigest())["m0"]
+        svg = sv.context(rows)
+        self.assertEqual(svg.count('<path class="me bad"'), 1)       # past the depth threshold: a ring, not the diamond
+        self.assertEqual(svg.count('<path class="me"'), 1)
+        for needle in (">lowest</text>", "this sample: 20.0", "threshold 22.0", "5th to 95th percentile of 6 female members"):
+            self.assertIn(needle, svg, needle)
+        self.assertEqual([sv._ordinal(p) for p in (0, 1, 2, 3, 11, 12, 13, 21, 50.4, 99.6, None)],
+                         ["lowest", "1st percentile", "2nd percentile", "3rd percentile", "11th percentile", "12th percentile", "13th percentile",
+                          "21st percentile", "50th percentile", "highest", ""])
+
+    def test_a_large_cohorts_rows_carry_every_value(self):
+        ids = [f"m{i}" for i in range(200)]
+        groups = [{"label": "depth", "points": [(m, float(i)) for i, m in enumerate(ids) if m != "m5"], "outliers": ["m199"]}]
+        svg = sv.strip_or_band(groups, order=ids)
+        row = re.search(r'<g class="row" data-lo="([^"]+)" data-hi="([^"]+)" data-x0="([^"]+)" data-w="([^"]+)" data-yc="([^"]+)" data-v="([^"]*)">', svg)
+        self.assertIsNotNone(row)
+        vals = row.group(6).split(",")
+        self.assertEqual((len(vals), vals[0], vals[5], vals[199]), (200, "0", "", "199"))   # in the members' order, empty where there is none
+        self.assertEqual(svg.count("<g "), svg.count("</g>"))
+        self.assertIn('<circle class="bad" data-m="m199"', svg)
+        small = sv.strip_or_band([{"label": "depth", "points": [("a", 1.0), ("b", 2.0)]}], order=["a", "b"])
+        self.assertNotIn("data-v=", small)                           # a row that draws every member needs no list
+        self.assertIn('data-m="a"', small)
+
+
+class GenomeAndGenesTest(unittest.TestCase):
+    GENES = {"chr1": [(1000, 3000, "AAA"), (2500, 6000, "BBB")], "chr2": [(0, 1000, "CCC")]}
+
+    def test_depth_per_gene_in_the_pass_over_the_windows(self):
+        lines = [b"chr1\t%d\t%d\t%s\n" % (s, s + 500, str(d).encode()) for s, d in
+                 ((0, 30.0), (500, 30.0), (1000, 20.0), (1500, 4.0), (2000, 12.0), (2500, 10.0), (3000, 40.0), (5500, 9.9))]
+        r = sp.aggregate_region_bed(lines, bin_bp=1000, genes=self.GENES)
+        self.assertEqual(r["genes"]["AAA"], {"windows": 4, "mean": 11.5, "covered": 0.75, "min": 4.0})     # windows 1000..3000
+        self.assertEqual(r["genes"]["BBB"], {"windows": 3, "mean": 19.97, "covered": 0.6667, "min": 9.9})   # 2500, 3000, 5500
+        self.assertNotIn("CCC", r["genes"])                                                                  # no window on chr2
+        self.assertEqual(r["chroms"]["chr1"]["bins"][:2], [30.0, 12.0])                                      # the bins as before
+        self.assertNotIn("genes", sp.aggregate_region_bed(lines, bin_bp=1000))
+        self.assertEqual(sp.read_genes_bed(["## header", "chr1\t5\t9\tG2", "chr1\t1\t4\tG1", "bad line"]), {"chr1": [(1, 4, "G1"), (5, 9, "G2")]})
+
+    def test_places_of_runs_blocks_and_large_svs(self):
+        roh = sp.parse_roh_out([b"# RG\t[2]Sample\n", b"RG\tS\tchr1\t100\t400100\t400000\t50\t90\n", b"RG\tS\tchr1\t900000\t900500\t500\t5\t90\n"])
+        self.assertEqual((roh["n"], roh["segments"]), (2, {"chr1": [[100, 400100]]}))                        # the long one with its place
+        vcf = [b"##x\n", b"#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n",
+               b"chr1\t1000\ta\tA\t<DEL>\t9\tPASS\tSVTYPE=DEL;END=31000;SVLEN=30000\tGT\t0/1\n",
+               b"chr1\t2000\tb\tA\t<INS>\t9\tPASS\tSVTYPE=INS;SVLEN=300\tGT\t0/1\n",
+               b"chr1\t5000\tc\tA\t<DUP>\t9\tMinQUAL\tSVTYPE=DUP;END=95000;SVLEN=90000\tGT\t0/1\n",
+               b"chr2\t7\td\tA\tA]chr1:5]\t9\tPASS\tSVTYPE=BND\tGT\t0/1\n"]
+        svd = sp.parse_sv_vcf(vcf)
+        self.assertEqual((svd["large"], svd["n_large"]), ([["chr1", 1000, 31000, "DEL"]], 1))                # PASS, 10 kb and more
+        self.assertEqual(svd["_spans"], {"chr1": [(1000, 31000, "DEL"), (2000, 2001, "INS")]})               # an insertion is a point
+        self.assertEqual(svd["counts"], {"DEL": 1, "INS": 1, "DUP": 1, "BND": 1})
+        pb = sp.parse_phase_blocks(["source_block_index\tsample_name\tphase_block_id\tchrom\tstart\tend\tnum_variants",
+                                    "0\tS\t1\tchr1\t0\t300000\t9", "1\tS\t2\tchr1\t310000\t320000\t3"])
+        self.assertEqual((pb["n"], pb["segments"], pb["_blocks"]), (2, {"chr1": [[0, 300000]]}, {"chr1": [(0, 300000), (310000, 320000)]}))
+        self.assertEqual(sp.read_bed_intervals(["chr1\t10\t20", "chr1\t15\t30", "chr1\t50\t60", "chrUn\t1\t2"]), {"chr1": [(10, 30), (50, 60)]})
+        self.assertEqual([sp.overlap_bp([(10, 30), (50, 60)], a, b) for a, b in ((0, 100), (20, 55), (30, 50), (59, 61))], [30, 15, 0, 1])
+
+    def test_gene_rows_and_states(self):
+        depth = {"AAA": {"mean": 30.0, "covered": 1.0, "min": 22.0}, "BBB": {"mean": 8.0, "covered": 0.4, "min": 0.0}}
+        rows = summary.gene_rows(self.GENES, depth, {"chr1": [(0, 2900), (2950, 9000)]}, {"chr1": [[2000, 4000]]},
+                                 {"chr1": [[0, 2400, 2.0], [2400, 9000, 3.0]]}, {"chr1": [(2600, 2700, "DEL"), (2800, 2801, "INS"), (5000, 20000, "DUP")]},
+                                 {"chr1": [(0, 2600)]}, {"chr1": [(0, 2000)]})
+        by = {r[0]: dict(zip(summary.GENE_COLUMNS, r)) for r in rows}
+        a, b, c = by["AAA"], by["BBB"], by["CCC"]
+        self.assertEqual((a["depth"], a["covered"], a["phase_blocks"], a["phased"], a["roh"], a["cn"], a["svs"], a["svs_large"], a["asm_both"], a["asm_reliable"]),
+                         (30.0, 1.0, 2, 0.95, 0.5, "3", "1 DEL, 1 INS", 0, 0.8, 0.5))
+        # small variants in a gene are the rule: they are counted, and do not make the gene one to look at
+        self.assertEqual(summary.gene_state(a), {"covered": True, "phased": True, "assembled": False, "cn": True, "sv": False})
+        self.assertEqual((b["covered"], b["phase_blocks"], b["svs"], b["svs_large"], summary.gene_state(b)["covered"], summary.gene_state(b)["sv"]),
+                         (0.4, 2, "1 DEL, 1 DUP, 1 INS", 1, False, True))
+        # chrX of a male sample is expected at one copy
+        xg = {"chrX": [(0, 1000, "XG")]}
+        for male, want in ((True, ""), (False, "1")):
+            row = dict(zip(summary.GENE_COLUMNS, summary.gene_rows(xg, {}, None, None, {"chrX": [[0, 5000, 1.0]]}, {}, None, None, male=male)[0]))
+            self.assertEqual(row["cn"], want, male)
+        self.assertEqual((c["depth"], c["phase_blocks"], c["phased"], c["cn"], c["svs"], c["svs_large"], c["asm_both"]), (None, 0, 0.0, "", "", 0, 0.0))   # a gene without a window
+        self.assertEqual(summary.gene_state(c)["covered"], None)
+        bare = summary.gene_rows(self.GENES, depth, None, None, {}, {}, None, None)   # a sample with reads' depth only
+        row = dict(zip(summary.GENE_COLUMNS, bare[0]))
+        self.assertEqual((row["phase_blocks"], row["phased"], row["roh"], row["asm_both"]), (None, None, None, None))
+        block = {"list": "genes.bed", "columns": summary.GENE_COLUMNS, "rows": rows}
+        page = summary._genes_html(block, 30.0)
+        for needle in ("A research aid, not a clinical report: it says how well the data cover", "Genes worth a look", "all 3 genes", "<td>BBB</td>", "1 DEL, 1 DUP, 1 INS",
+                       "(0.27 of the mean)", "with a structural variant of 10 kb or more",
+                       "95.0% in one of 2", "both haplotypes assembled"):
+            self.assertIn(needle, page, needle)
+
+    def test_cohort_genes(self):
+        def member(mean, covered, asm=None):
+            rows = [["AAA", "chr1", 1000, 3000, mean, covered, 1.0, 1, 1.0, 0.0, "", "", 0, asm, asm]]
+            return {"coverage": {"mean": 30.0}, "genes": {"list": "genes.bed", "columns": summary.GENE_COLUMNS, "rows": rows}}
+        block = summary_cohort.cohort_genes({"m1": member(30.0, 1.0, 1.0), "m2": member(15.0, 0.5, 0.2), "m3": member(33.0, 0.99), "m4": {"coverage": {}}})
+        g = block["genes"][0]
+        self.assertEqual((block["members"], block["lists"], g["n"], g["covered"], g["not_covered"], g["asm_n"], g["assembled"], g["phased"], g["depth_rel_median"]),
+                         (3, ["genes.bed"], 3, 2, ["m2"], 2, 1, 3, 1.0))
+        page = summary_cohort._genes_html(block, lambda x: summary.Raw(f"<a>{x}</a>"))
+        for needle in ("Genes not covered in every member", "<td>AAA</td>", "66.7%", "<a>m2</a>", "50.0%"):
+            self.assertIn(needle, page, needle)
+        self.assertEqual(summary_cohort.cohort_genes({"m4": {"coverage": {}}})["available"], False)
+
+    def test_genome_picture(self):
+        rows = [{"chrom": "chr1", "len": 5_000_000, "bins": [30, 31, 29, 15, 30], "bin_bp": 1_000_000, "steps": [[0, 5e6, 2]],
+                 "phase": [[0, 2_000_000], [2_100_000, 4_900_000]], "roh": [[1_000_000, 1_600_000]], "sv": [[3_000_000, 3_050_000, "DEL"]], "asm": [1, 1, 0.5, 0, 1]},
+                {"chrom": "chr2", "len": 2_000_000, "bins": [30, 30], "bin_bp": 1_000_000, "phase": [], "roh": [], "sv": [], "asm": [1, 1]}]
+        svg = sv.karyogram(rows, baseline=30.0)
+        self.assertEqual(svg.count('<rect class="lane"'), 2 * 5)                 # depth and four lanes, per chromosome
+        for needle in ("chr1: 2 phase blocks of 2.0 Mb to 2.8 Mb", "chr1: run of homozygosity 1.0 Mb", 'class="m4"', "chr1: DEL 50 kb at 3.0 Mb", 'fill-opacity="0.50"', 'class="base"'):
+            self.assertIn(needle, svg, needle)
+        self.assertEqual(sv._runs([1, 1, 1, 0.5, 0.52, None, 0, 1]), [(0, 3, 1.0), (3, 2, 0.5), (5, 2, 0.0), (7, 1, 1.0)])
+        reads_only = sv.karyogram([{"chrom": "chr1", "len": 2_000_000, "bins": [30, 30], "bin_bp": 1_000_000, "phase": None, "roh": None, "sv": None, "asm": None}])
+        self.assertEqual(reads_only.count('<rect class="lane"'), 1)             # no lane for a result the sample does not have
+
+
+class BatchTest(unittest.TestCase):
+    RG = [{"ID": "a/0--0", "PL": "PACBIO", "PU": "m84039_231005_222902_s1", "PM": "REVIO", "SM": "x", "LB": "lib", "CM": "R/P1-C1/5.0-25M",
+           "DS": "READTYPE=CCS;BINDINGKIT=102-739-100;SEQUENCINGKIT=102-118-800;BASECALLERVERSION=5.0;FRAMERATEHZ=100.000000"},
+          {"ID": "b/0--0", "PL": "PACBIO", "PU": "m84039_230928_213653_s3", "PM": "REVIO", "CM": "R/P1-C1/5.0-25M", "DS": "READTYPE=CCS;BINDINGKIT=102-739-100"},
+          {"ID": "c", "PU": "odd-name"}]
+
+    def test_sequencing_block(self):
+        b = sp.sequencing_block(self.RG)
+        self.assertEqual(b, {"read_groups": 3, "movies": ["m84039_231005_222902_s1", "m84039_230928_213653_s3", "odd-name"],
+                             "runs": ["m84039_231005_222902", "m84039_230928_213653"], "instruments": ["m84039"], "dates": ["2023-09-28", "2023-10-05"],
+                             "models": ["REVIO"], "binding_kits": ["102-739-100"], "sequencing_kits": ["102-118-800"], "basecallers": ["5.0"],
+                             "chemistry": ["R/P1-C1/5.0-25M"]})
+        self.assertNotIn("lib", json.dumps(b))                       # the library and sample names of the header are not kept
+        self.assertEqual(sp.sequencing_block([])["movies"], [])
+        page = summary._sequencing_html(b)
+        for needle in ("<h3>Sequencing</h3>", "m84039 (REVIO)", "2023-09-28, 2023-10-05", "R/P1-C1/5.0-25M"):
+            self.assertIn(needle, page, needle)
+        self.assertEqual(summary._sequencing_html({}), "")
+
+    def rows(self):
+        out = []
+        for i in range(14):
+            run = f"m84039_2310{i // 3 + 1:02d}_101010"            # five runs: four of three members, one of two
+            out.append({"id": f"s{i}", "present": True, "runs": [run], "movies": [f"{run}_s{i % 3 + 1}"], "run_date": f"2023-10-{i // 3 + 1:02d}",
+                        "instrument": "m84039", "depth_mean": 30.0 + i % 3, "read_n50": 17000.0, "read_q_median": 33.0 + 0.2 * (i // 3) if i // 3 != 2 else 25.0,
+                        "block_ng50": 500000.0})
+        out.append({"id": "novcf", "present": True, "runs": [], "movies": [], "run_date": None, "instrument": ""})
+        return out
+
+    def test_cohort_batches(self):
+        b = summary_cohort.cohort_batches(self.rows())
+        self.assertEqual((b["available"], len(b["runs"]), b["without"], b["instruments"]), (True, 5, ["novcf"], [{"instrument": "m84039", "members": 14, "runs": 5}]))
+        third = b["runs"][2]
+        self.assertEqual((third["date"], third["n"], third["cells"], third["medians"]["read_q_median"], third["odd"]),
+                         ("2023-10-03", 3, ["m84039_231003_101010_s1", "m84039_231003_101010_s2", "m84039_231003_101010_s3"], 25.0, ["read_q_median"]))
+        self.assertEqual([r["odd"] for r in b["runs"] if r is not third], [[], [], [], []])
+        self.assertEqual(b["runs"][4]["n"], 2)                      # a run of two members: listed, not counted among the runs' medians
+        page = summary_cohort._batches_html(b, self.rows(), {}, lambda x: summary.Raw(f"<a>{x}</a>"))
+        for needle in ('<button type="button" class="dl mark" data-ids="s6 s7 s8">mark</button>', 'class="flag-warn"', "median read quality (median)",
+                       'data-m="s0"', "2023-10-01", "Without read groups", "runs with a median apart from the others"):
+            self.assertIn(needle, page, needle)
+        self.assertEqual(summary_cohort.cohort_batches([{"id": "x", "present": True, "runs": []}])["available"], False)
+
+    def test_over_time(self):
+        svg = sv.over_time([("a", "2023-10-01", 30.0), ("b", "2023-10-11", 20.0), ("c", "not a date", 1.0)], title="mean depth", digits=1, unit="x", flagged=["b"])
+        self.assertEqual((svg.count("<circle"), svg.count('class="bad"')), (2, 1))
+        for needle in ('<g class="row" data-yc="0">', ">2023-10-01</text>", ">2023-10-11</text>", "b: 20.0x, 2023-10-11", ">mean depth</text>"):
+            self.assertIn(needle, svg, needle)
+        self.assertIn("No data", sv.over_time([]))
+
+
+class ExplorerTest(unittest.TestCase):
+    def cdigest(self):
+        members = [{"id": f"m{i}", "present": True, "qc_status": "fail" if i == 0 else "pass", "sex_used": "MALE" if i % 2 else "FEMALE",
+                    "instrument": "m84011" if i < 3 else "m84046", "runs": [f"m84011_25010{i}_101010"], "chemistry": "C1", "tools": "pbmm2 + deepvariant",
+                    "flags": ["low_depth"] if i == 0 else []} for i in range(5)] + [{"id": "gone", "present": False}]
+        return {"cohort": {"id": "C1"}, "members": members,
+                "distributions": {"depth_mean": {"label": "mean depth", "digits": 1, "unit": "x", "values": {f"m{i}": 20.0 + i for i in range(5)}},
+                                  "snv": {"label": "SNVs", "digits": 0, "unit": "", "values": {"m0": 3.9e6, "m1": 4.0e6, "m3": 4.1e6}},
+                                  "lonely": {"label": "one value", "digits": 0, "values": {"m0": 1.0}}},
+                "callsets": {"cohort_qc": {"ancestry": {"m0": "EUR", "m1": "EUR", "m2": "AFR"}}}}
+
+    def test_explorer_data(self):
+        data = summary_cohort.explorer_data(self.cdigest())
+        self.assertEqual(data["ids"], ["m0", "m1", "m2", "m3", "m4"])                       # the members with results, in the cohort's order
+        self.assertEqual([m["key"] for m in data["metrics"]], ["depth_mean", "snv"])         # a metric one member has is not one to plot
+        self.assertEqual(data["metrics"][1]["v"], [3.9e6, 4.0e6, None, 4.1e6, None])
+        by = {g["key"]: g["v"] for g in data["groups"]}
+        self.assertEqual(sorted(by), ["ancestry", "flag:low_depth", "instrument", "run", "sex", "status"])   # chemistry and tools say the same of everyone
+        self.assertEqual((by["ancestry"], by["flag:low_depth"][:2], by["status"][:2]), (["EUR", "EUR", "AFR", "", ""], ["flagged", "not flagged"], ["fail", "pass"]))
+
+    def test_explorer_page(self):
+        page = summary_cohort.render_explorer(self.cdigest(), project_name="proj")
+        for needle in ('id="ugc-explore"', '<select name="x"', '<script type="application/json" id="ugc-data">{"ids":["m0"', 'href="C1.summary.html"',
+                       "Spearman", "<noscript>", '<svg class="plot" viewBox="0 0 780 520"'):
+            self.assertIn(needle, page, needle)
+        script = page.split("<script>")[-1].replace("http://www.w3.org/2000/svg", "")   # the SVG namespace is a name, not an address
+        for needle in ("http", "fetch(", "XMLHttpRequest", "import("):
+            self.assertNotIn(needle, script, needle)                                       # the page loads nothing
+        few = dict(self.cdigest(), distributions={})
+        self.assertIn("nothing to plot", summary_cohort.render_explorer(few, project_name="proj"))
+        self.assertNotIn("ugc-explore", summary._page("t", summary._nav("C1", [("sec-a", "A")]), "<p>x</p>").split("<script>")[-1])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed: the explorer's rank correlation is not run")
+    def test_rank_correlation(self):
+        js = summary.EXPLORE_JS
+        fn = js[js.index("function ranks"):js.index("fill(sx,")]
+        script = fn + ("\nconsole.log(JSON.stringify([ranks([10,20,20,5]), spearman([1,2,3,4],[10,20,30,40]), spearman([1,2,3,4],[4,3,2,1]),"
+                       " spearman([1,2,3,4,5],[2,1,4,3,5]), spearman([1,2],[1,2]), spearman([1,1,1],[1,2,3])]));\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rho.js"
+            path.write_text(script)
+            out = json.loads(subprocess.run(["node", str(path)], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out[0], [2, 3.5, 3.5, 1])                                        # ties share the mean rank
+        self.assertEqual((out[1], out[2], round(out[3], 6), out[4], out[5]), (1, -1, 0.8, None, None))
+
+
+class PagerTest(unittest.TestCase):
+    def test_page_scripts_follow_what_the_page_holds(self):
+        nav = summary._nav("S1 · proj", [("sec-a", "A")], top='<div class="pager" data-me="S1"></div>')
+        page = summary._page("t", nav, "<p>x</p>", before_script='<script src="C1.summary.members.js"></script>')
+        self.assertIn("UGC_MEMBERS", page.split("<script>")[-1])
+        self.assertLess(page.index('<script src="C1.summary.members.js">'), page.rindex("<script>"))
+        self.assertLess(page.index('class="theme-switch"'), page.index('class="pager"'))
+        plain = summary._page("t", summary._nav("S1 · proj", [("sec-a", "A")]), "<p>x</p>")
+        self.assertNotIn("UGC_MEMBERS", plain)
+        self.assertNotIn("sel-mark')", plain.split("<script>")[-1])
+        picked = summary._page("t", summary._nav("C1", [("sec-a", "A")]), '<input class="pick">')
+        self.assertIn("ugc-ids", picked.split("<script>")[-1])
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed: the page script's sort key is not run")

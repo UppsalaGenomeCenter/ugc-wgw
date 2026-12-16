@@ -21,6 +21,8 @@ relies on colour alone:
 | A red band, or a hatched orange band, in the list of sections | The section holds something that fails, or only warns. The number beside it counts the members concerned (on a sample page: the flags); the tooltip names the flags. |
 | The same counts under a section's name | "2 fail", "1 warn": members flagged in this section. A grey note ("13 outliers") is information, not a status. |
 | A red ring in a chart | A member beyond the cohort's spread or past a threshold; a member within it is a dot. |
+| A purple ring around a point, a purple edge on a row | The member you marked (below, "Marking a member"). |
+| A diamond | On a sample page: this sample among its cohort. |
 
 The list of sections on the left is drawn as a chromosome: one band per
 section, with a frame on the band of the section in view. Bands take a
@@ -38,7 +40,14 @@ Printed pages are always light.
 header can also be reached with the Tab key and sorted with Enter. Numbers
 sort as numbers whatever their form (`3,971,501`, `2.0 Mb`, `648 kb`,
 `99.93%`, `17m 27s`); an empty cell sorts last. A table that is wider
-than the window scrolls sideways on its own.
+than the window scrolls sideways on its own. The small **TSV** button
+under a table of three rows or more saves it as tab-separated text:
+the rows shown, in the order shown, so sort and filter first.
+
+**Words on the page.** A flag comes with what it means and what to do
+(the words of chapter 13); a metric of the distributions with what it
+measures and what moves it, as the tooltip of its label and in the
+list "What these metrics are" under the chart.
 
 ## A reading order for a new cohort
 
@@ -65,6 +74,31 @@ warn). The box above the members narrows the list as you type an id, a
 status or a flag name (`fail`, `related_hub`, the start of an id, and the
 name of a tool for members that were not made with the default ones);
 Enter opens the first match.
+
+### Needs attention
+
+The second section: one row per flag that fails or warns, the failures
+first, with the number of members, what the flag means, what to do,
+and the members. It is the list to work from. Under it, a button saves
+the ids of the members that do not fail, one a line (`summary
+--pass-list` is the command for a list that also keeps one of each
+undeclared related pair).
+
+To go through the members of a row one by one: type the flag in the
+member finder, open the first, and step with the keys `j` (next) and
+`k` (previous). The filter travels with you: the sample pages show
+"2 of 5" and skip the members it leaves out.
+
+### Marking a member
+
+Click a point in any chart, or type an id in the box above the
+distributions: the member gets a ring in every row of every chart, its
+rows in the tables an edge, its entry in the list of members a mark.
+Click the point again, or empty the box, to clear. The address of the
+page then ends in `?m=<id>`, so the link can be sent; a sample page
+links to its cohort page this way ("See it among every member").
+From 150 members a chart draws only the outliers, and the ring shows
+where the marked member is among the others.
 
 ### Overview and members
 
@@ -97,6 +131,55 @@ members that fail a threshold shown here (depth, mapped reads, read
 quality). The outliers are counted in a grey note: in a large cohort
 there are always some, and an outlier is a member to look at, not a
 failure.
+
+### Sequencing batches
+
+The members by sequencing run (since 1.2.0), read from the read groups
+of each member's BAM: the instrument, the run (an instrument at a date
+and time; its SMRT cells share it), the kits and the chemistry. No
+sample sheet column is needed for it.
+
+- **Four metrics against the run date** (mean depth, read N50, read
+  quality, phase block NG50), a point per member at its first run. A
+  step, a drift, or one day apart from the rest is what to look for:
+  read quality and length belong to the sequencing, depth and phasing
+  follow them.
+- **The runs**: date, instrument, cells, members, and the median of the
+  four metrics among a run's members. A median in orange lies beyond
+  the other runs' medians (median ± 3 scaled MADs over the runs with
+  three members or more, from four such runs). It is a batch to look
+  at, not a flag: no status changes for it.
+- **mark** on a run's row rings its members in every chart of the page,
+  the distributions included: the quickest way to see whether a batch
+  stands apart in something else as well.
+
+A member sequenced on several runs is in each of them. A sample that
+entered as calls, or whose BAM has no read groups, is listed under the
+table. The sample page has the same facts for one sample, in its Reads
+section.
+
+### Exploring: two metrics against each other
+
+`<cohort>.explore.html`, linked from the list on the left of the cohort
+page ("Explore: two metrics"), draws any metric of the cohort's
+distributions against any other, a point per member, coloured by a
+grouping: QC status, sex, predicted ancestry, instrument, sequencing
+run, chemistry, the aligner and caller, or a flag (carried or not).
+Each axis can be logarithmic. Under the plot: how many members have
+both values, and their rank correlation (Spearman's).
+
+It is for seeing what goes with what before a difference is read as
+biology: depth against almost anything, read length against phase
+blocks and assembly contiguity, any metric against itself coloured by
+instrument. The correlation says how strongly two metrics go together
+in this cohort, not why.
+
+Hover a point for the member's id and values; click it to open the
+member's page. The choice is in the page's address
+(`?x=depth_mean&y=sv_total&c=instrument`), so a view can be bookmarked
+or sent. The page draws its chart with a script and holds every
+member's values (about 300 kB for a thousand members); the cohort
+summary itself stays as it is and needs no script to be read.
 
 ### Sex consistency
 
@@ -215,19 +298,37 @@ signal for the next cohort freeze, not as a sample flag.
 
 ## The sample page
 
+When the page is made with `--cohort`, two things come from the
+cohort:
+
+- **Previous and next member**, at the top of the list on the left,
+  with the sample's place ("5 of 12"); keys `k` and `j`. The order is
+  the cohort's. Coming from the cohort page with a text in the member
+  finder, only the members it keeps are stepped through. (This reads
+  the file `<cohort>.summary.members.js` beside the pages; a page
+  copied alone still has the plain previous and next links.)
+- **Among cohort `<id>`**, the second section: the sample as a diamond
+  on the cohort's spread, a row per metric of the cohort page's
+  distributions, with its value and its percentile (the share of
+  members with a lower value). A ring instead of the diamond: an
+  outlier, or past the threshold. The rows that follow the sex
+  chromosomes compare with the members of the same sex.
+
 A fixed menu on the left and these sections:
 
 | Section | What it shows |
 |---|---|
 | Overview | The QC flags, the sex from every source (sheet, coverage, somalier) beside the one the run used, the runs summarised, and the aligner and small-variant caller behind the sample (preview tools are named as such). |
-| Reads | Counts, lengths, quality, mapped share. |
-| Coverage | Mean depth per chromosome, the chrX and chrY ratios behind the sex inference, depth along the genome in 1 Mb bins with sawfish's copy-number segments. |
+| Reads | Counts, lengths, quality, mapped share; where and when the sample was sequenced (instrument, run date, SMRT cells, kits, chemistry), from its BAM's read groups. |
+| Coverage | Mean depth per chromosome, the chrX and chrY ratios behind the sex inference, sawfish's most common copy number per chromosome. |
+| The genome in one picture | Below. |
 | Small variants | Counts, Ts/Tv, het/hom, substitution spectrum, indel lengths, site quality and depth histograms, runs of homozygosity. |
 | Structural variants | By type and size. |
 | Phasing | Blocks, phased share, block N50. |
 | Tandem repeats | Coverage dropouts and the catalog's known disease loci with their genotypes; with `--cohort`, the member's rows of the cohort's screen and its strongest expansion outliers. |
 | Methylation | CpG counts, MethBat's region classes, the imprinting regions; with `--cohort`, the member's cell-type composition beside the cohort's medians. |
 | Targeted callers | Paraphase, mitorsaw with the collapsed chrM counts and a haplogroup per haplotype, StarPhase, kivvi. |
+| Medically relevant genes | Below. |
 | Assembly | When the sample has one: below. |
 | Identity | With `--cohort`: closest relative, relatedness and expectation, heterozygosity ratio, somalier's chrX call, ancestry, its identity flags. When the closest sample of the table is a contaminated one (`related_hub`), which is close to everybody, the card shows the closest member that is not, or none, and a line names the hub. |
 | Messages, files, software | The workflow messages, the files read, tool versions as pinned, engine versions, the reference build and its checksums, citations. |
@@ -235,6 +336,67 @@ A fixed menu on the left and these sections:
 The blocks marked "with `--cohort`" come from the cohort's runs and are
 joined when the page is made, so they appear on pages written by `summary
 --cohort` and say which cohort they are from.
+
+### The genome in one picture
+
+A row per chromosome, all on one scale (since 1.2.0). On top, the mean
+depth per 1 Mb bin as an area, the sample's mean dashed across it, and
+sawfish's copy number as a line (the lane's height is 0 to 4 copies; the
+depth lane's top is 2.2 times the mean, a pile-up above it is cut).
+Under it, thin lanes on the same axis, each drawn when the sample has
+the result:
+
+| Lane | Shows |
+|---|---|
+| Phase blocks | The blocks of 250 kb and more, in two tones in turn. A gap: phasing breaks there, or the blocks are short. |
+| Runs of homozygosity | The runs of 250 kb and more. |
+| Structural variants | The PASS calls of 10 kb and more (the 500 longest), a mark each, as long as the variant and coloured by type. |
+| Assembled reliably | The share of each bin both haplotypes cover outside Flagger's flagged regions; full colour is all of it. |
+
+The picture is for what lines up: a dip in depth under a deletion and a
+step down in copy number; a run of homozygosity where the phase blocks
+stop (no heterozygous sites to phase); a gap in the assembly at a
+duplication or a centromere. Hover for positions. The numbers behind it
+are in the sections below it and in the digest.
+
+### Medically relevant genes
+
+A table of how well the sample's data cover each gene of a list: a
+research aid, not a clinical report. It does not say whether a gene
+carries a variant of consequence.
+
+**The list.** GIAB's 273 challenging medically relevant genes (CMRG
+v1.00; autosomal; genes that short-read benchmarks covered poorly; the
+ones with very large copy-number variation, LPA, CR1, the KIR genes and
+SMN2, are not in it). A project names another list with `genes_bed` in
+`config.json`: a BED of chromosome, start, end, name. The digests are
+rebuilt for it with `summary --force`.
+
+| Column | Meaning |
+|---|---|
+| mean depth | The mean of the 500 bp depth windows that overlap the gene's span (introns included), and that over the sample's mean. |
+| windows at 10x or more | The share of those windows with a depth of 10 or more. **Covered** means 95% of them. |
+| lowest window | The lowest of them. |
+| in one phase block | The share of the gene inside the longest phase block that touches it, and how many touch it. **In one block** means 90%. "no block": no heterozygous variant was phased there, as in a homozygous stretch. |
+| in a run of homozygosity | The share of the gene inside a run of 250 kb or more. |
+| copy number other than expected | sawfish's copy numbers over the gene when not 2 (not 1 on chrX and chrY of a male sample; a gene in a pseudo-autosomal region of a male sample shows its 2 here). |
+| structural variants (PASS) | The PASS calls that overlap the span, by type. A genome has a structural variant every few tens of kilobases, most of them small and in introns, so most long genes have some. |
+| both haplotypes assembled, assembled reliably | With an assembly: the share of the gene both haplotypes cover (dipcall's `dip.bed`), and that outside Flagger's flagged regions. **Assembled** means 99% on both. |
+
+"Genes worth a look" lists the genes that are not covered, have another
+copy number than expected, a structural variant of 10 kb or more, or
+are not assembled on both haplotypes; every gene is in the folded
+table. Depth alone can look
+fine in a gene with a close paralogue, where reads of one copy map to
+the other: the list leaves the worst of those out, and the targeted
+callers' section has the ones the pipeline resolves.
+
+The cohort page has the same list across the members: per gene, the
+share of members in which it is covered, in one phase block and
+assembled, and how many have a structural variant or another copy
+number there. A gene that is poorly covered in most members is a
+property of the gene; one that is poorly covered in a few is a property
+of those members, which the table names.
 
 ### The Assembly section
 

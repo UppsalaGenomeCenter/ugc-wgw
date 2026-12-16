@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import page_style
+from . import bam, page_help, page_style
 from . import summary_parsers as sp
 from . import summary_svg as sv
 from .config import PREVIEW_TOOLS, Config
@@ -33,7 +33,7 @@ from .report import Raw, _bytes, _esc, _table
 from .stages import mode_stages, namespace, sample_stages, stage_spec
 from .util import Meter, UgcError, diag, hms, read_json, utc_now, write_json
 
-DIGEST_SCHEMA = 5   # 5 (0.16.0): the methylation block gains the imprinting report; 4 (0.15.0): the mitorsaw block gained the collapsed chrM counts and the haplogroups; every per-sample digest rebuilds once per bump
+DIGEST_SCHEMA = 6   # 6 (1.2.0): the places of the long runs of homozygosity, the long phase blocks and the large SVs (the genome picture), the gene table, and where and when the sample was sequenced (the BAM's read groups); 5 (0.16.0): the methylation block gains the imprinting report; 4 (0.15.0): the mitorsaw block gained the collapsed chrM counts and the haplogroups; every per-sample digest rebuilds once per bump
 # The public repository (scripts/export-public.sh fills the owner); `project_url` in config.json overrides it.
 DEFAULT_PROJECT_URL = "https://github.com/UppsalaGenomeCenter/ugc-wgw"
 
@@ -647,8 +647,55 @@ def _pass_fraction(call: dict[str, object]) -> float | None:
     return round(passed / total, 4) if isinstance(total, int) and total and isinstance(passed, int) else None
 
 
-def build_digest(src: Sources, thr: dict[str, float], y_threshold: float = 0.1) -> dict[str, object]:
-    """Read the sample's result files once into plain numbers. A file that cannot be read becomes a warning."""
+# The gene table: a gene counts as covered when this share of its 500 bp windows has sp.GENE_MIN_DEPTH or more, as
+# in one phase block when one block spans this share of it, as assembled when both haplotypes cover this share
+GENE_COVERED_MIN = 0.95
+GENE_PHASED_MIN = 0.90
+GENE_ASM_MIN = 0.99
+GENE_COLUMNS = ["gene", "chrom", "start", "end", "depth", "covered", "depth_min", "phase_blocks", "phased", "roh", "cn", "svs", "svs_large", "asm_both",
+                "asm_reliable"]
+
+
+def gene_rows(genes: dict[str, list[tuple[int, int, str]]], depth: dict[str, dict[str, float]], blocks: dict[str, list[tuple[int, int]]],
+              roh: dict[str, list[list[int]]], cn_segments: dict[str, list[list[float]]], sv_spans: dict[str, list[tuple[int, int, str]]],
+              dip: dict[str, list[tuple[int, int]]] | None, reliable: dict[str, list[tuple[int, int]]] | None, male: bool = False) -> list[list[object]]:
+    """One row per gene of the list, in GENE_COLUMNS: mean depth, the share of its windows covered and the lowest
+    window; the phase blocks that touch it and the share of it inside the longest of them; the share in a long run
+    of homozygosity; the copy numbers sawfish gives it other than the expected one (2; 1 on chrX and chrY of a
+    `male` sample); the PASS structural variants that touch it ("2 DEL, 1 INS": a genome has one every few tens of
+    kilobases, most of them small and in introns) and how many of them are of sp.GENOME_LARGE_SV or more; with an
+    assembly, the share both haplotypes cover (dip.bed) and the reliable share. None where the sample has no such
+    result."""
+    rows: list[list[object]] = []
+    order = {c: i for i, c in enumerate(sp.PRIMARY_CONTIGS)}
+    for chrom, items in sorted(genes.items(), key=lambda kv: (order.get(kv[0], len(order)), kv[0])):
+        for start, end, name in items:
+            length = max(end - start, 1)
+            dp = depth.get(name) or {}
+            touching = [(s, e) for s, e in blocks.get(chrom, []) if s < end and e > start] if blocks else None
+            phased = round(max((min(e, end) - max(s, start) for s, e in touching), default=0) / length, 3) if touching is not None else None
+            in_roh = round(sp.overlap_bp([(int(s), int(e)) for s, e in roh.get(chrom, [])], start, end) / length, 3) if roh is not None else None
+            expected = 1 if male and chrom in ("chrX", "chrY") else 2
+            cns = sorted({int(round(float(v))) for s, e, v in cn_segments.get(chrom, []) if s < end and e > start and int(round(float(v))) != expected}) \
+                if cn_segments else []
+            types: dict[str, int] = {}
+            n_large = 0
+            for s, e, t in sv_spans.get(chrom, []) if sv_spans else []:
+                if s < end and e > start:
+                    types[t] = types.get(t, 0) + 1
+                    n_large += 1 if e - s >= sp.GENOME_LARGE_SV else 0
+            rows.append([name, chrom, start, end, dp.get("mean"), dp.get("covered"), dp.get("min"),
+                         len(touching) if touching is not None else None, phased, in_roh,
+                         ",".join(str(c) for c in cns), ", ".join(f"{n} {t}" for t, n in sorted(types.items())), n_large,
+                         round(sp.overlap_bp(dip.get(chrom, []), start, end) / length, 3) if dip is not None else None,
+                         round(sp.overlap_bp(reliable.get(chrom, []), start, end) / length, 3) if reliable is not None else None])
+    return rows
+
+
+def build_digest(src: Sources, thr: dict[str, float], y_threshold: float = 0.1,
+                 genes: dict[str, list[tuple[int, int, str]]] | None = None, genes_name: str = "") -> dict[str, object]:
+    """Read the sample's result files once into plain numbers. A file that cannot be read becomes a warning. `genes`
+    (sp.read_genes_bed; `genes_name` its file's name) asks for the gene table."""
     d: dict[str, object] = {"schema": DIGEST_SCHEMA, "generated_at": utc_now(), "mode": src.mode,
                             "sample": {"id": src.sample_id, "sex_sheet": src.sheet_sex, "father_id": src.father_id,
                                        "mother_id": src.mother_id, "entry_kind": src.entry_kind},
@@ -684,7 +731,8 @@ def build_digest(src: Sources, thr: dict[str, float], y_threshold: float = 0.1) 
     md = text("mosdepth_summary", sp.parse_mosdepth_summary) or {}
     chrom_rows = [r for r in md.get("chrom", []) if r["chrom"] in sp.PRIMARY_CONTIGS or r["chrom"] == "chrM"]
     ratios = sp.coverage_ratios(md.get("chrom", []), y_threshold) if md else {}
-    track = binary("mosdepth_region_bed", sp.aggregate_region_bed) or {}
+    track = binary("mosdepth_region_bed", lambda lines: sp.aggregate_region_bed(lines, genes=genes)) or {}
+    gene_depth: dict[str, dict[str, float]] | None = track.pop("genes", None)  # type: ignore[assignment]
     cn = jsonf("sv_copynum_summary", sp.parse_copynum_summary) or {}
     segs = text("sv_copynum_bedgraph", sp.parse_bedgraph) or {}
     d["coverage"] = {"mean": _stat_num(stats, "depth_mean"), "inferred_sex": stats.get("inferred_sex") or "",
@@ -692,6 +740,17 @@ def build_digest(src: Sources, thr: dict[str, float], y_threshold: float = 0.1) 
                      "copynum": {"haploid_coverage": cn.get("haploid_coverage"),
                                  "chrom": [r for r in cn.get("chrom", []) if r["chrom"] in sp.PRIMARY_CONTIGS],
                                  "segments": segs}}
+
+    # where and when it was sequenced: the read groups of the sample's BAM (the header only)
+    rg_bam = src.path("haplotagged_bam") or src.path("aligned_bam")
+
+    def read_groups() -> dict[str, object]:
+        try:
+            return sp.sequencing_block(bam.read_group_lines(rg_bam))  # type: ignore[arg-type]
+        except ValueError:          # not a BAM (a placeholder, another format): no read groups to show, nothing to warn about
+            return {}
+
+    d["sequencing"] = (safe("read groups", read_groups) or {}) if rg_bam else {}
 
     # small variants
     bs = text("small_variant_stats", sp.parse_bcftools_stats) or {}
@@ -708,13 +767,15 @@ def build_digest(src: Sources, thr: dict[str, float], y_threshold: float = 0.1) 
 
     # structural variants
     svd = binary("sv_vcf", sp.parse_sv_vcf) or {}
+    sv_spans: dict[str, list[tuple[int, int, str]]] = svd.pop("_spans", {})  # type: ignore[assignment]
     d["sv"] = {"counts": {t: _stat_num(stats, f"sv_{t}_count") for t in ("DEL", "INS", "DUP", "INV", "BND", "SWAP")},
                "vcf_counts": svd.get("counts", {}), "sizes": svd.get("sizes", {}), "size_bins": svd.get("size_bins", sp.SV_SIZE_BINS),
-               "filters": svd.get("filters", {}), "n": svd.get("n")}
+               "filters": svd.get("filters", {}), "n": svd.get("n"), "large": svd.get("large", []), "n_large": svd.get("n_large")}
 
     # phasing
     ps = text("phase_stats", sp.parse_phase_stats) or {}
     pb = text("phase_blocks", sp.parse_phase_blocks) or {}
+    phase_blocks: dict[str, list[tuple[int, int]]] = pb.pop("_blocks", {})  # type: ignore[assignment]
     keep = ("chromosome", "num_variants", "num_heterozygous", "num_phased", "num_unphased", "num_blocks",
             "basepairs_per_block_sum", "block_ng50")
     d["phasing"] = {"phased_bp": _stat_num(stats, "stat_phased_basepairs"), "block_ng50": _stat_num(stats, "phase_block_ng50"),
@@ -789,6 +850,17 @@ def build_digest(src: Sources, thr: dict[str, float], y_threshold: float = 0.1) 
     d["files"] = files
 
     d["assembly"] = _assembly_digest(src, safe)
+
+    # the gene table: what the sample's own results say about each gene of the list
+    if genes and gene_depth is not None:
+        beds: dict[str, dict[str, list[tuple[int, int]]] | None] = {}
+        for key in ("dipcall_bed", "reliable_bed"):
+            q = src.path(key)
+            beds[key] = safe(key + " (genes)", lambda q=q: sp.read_bed_intervals(sp.read_lines(q))) if q else None  # type: ignore[misc]
+        d["genes"] = {"list": genes_name, "min_depth": sp.GENE_MIN_DEPTH, "columns": GENE_COLUMNS,
+                      "rows": gene_rows(genes, gene_depth, phase_blocks if src.path("phase_blocks") else None,  # type: ignore[arg-type]
+                                        roh.get("segments") if src.path("bcftools_roh_out") else None, segs, sv_spans,  # type: ignore[arg-type]
+                                        beds["dipcall_bed"], beds["reliable_bed"], male=str(resolved).upper() == "MALE")}
 
     # provenance from the primary run's manifest
     man = safe("run_manifest", src.manifest) or {}
@@ -880,7 +952,24 @@ svg.legend{display:block;margin:4px 0;font-family:var(--font)}
 .ok{fill:var(--ok)}.warn{fill:var(--warn)}.bad{fill:var(--bad)}.pt{fill:var(--m1);opacity:.8}
 .lane{fill:var(--lane)}.iqr{fill:var(--iqr)}.base{stroke:var(--warn)}.thr{stroke:var(--bad)}.axis{stroke:var(--grid)}
 svg circle.bad{fill:var(--panel);stroke:var(--bad);stroke-width:2}
-svg circle.pt,svg circle.bad{cursor:help}
+svg circle.pt,svg circle.bad{cursor:pointer}
+/* the chosen member: a ring around its place in every row; on a sample page the sample itself is a diamond */
+svg circle.sel-mark{fill:none;stroke:var(--accent);stroke-width:2.5;pointer-events:none}
+svg path.me{fill:var(--accent)}
+svg path.me.bad{fill:var(--panel);stroke:var(--bad);stroke-width:2}
+svg text.val{fill:var(--fg);font-weight:600}
+nav.side .members a.sel{background:var(--head);font-weight:650;box-shadow:inset 3px 0 var(--accent)}
+#ugc-explore .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 10px;font-size:12.5px}
+#ugc-explore select{font:inherit;padding:5px 8px;max-width:340px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px}
+#ugc-explore svg.plot{width:100%;max-width:780px;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-family:var(--font);font-size:10px}
+#ugc-explore svg.plot circle[data-m]{cursor:pointer}
+#ugc-explore .legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0;font-size:12px}
+nav.side .pager{display:flex;align-items:center;gap:6px;margin:0 0 12px;font-size:12px}
+nav.side .pager a{flex:1 1 0;min-width:0;padding:4px 6px;border:1px solid var(--line);border-radius:6px;color:var(--fg);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav.side .pager a[rel=next]{text-align:right}
+nav.side .pager a:hover{background:var(--head)}
+nav.side .pager a[hidden]{display:block;visibility:hidden}
+nav.side .pager .pos{flex:0 0 auto;color:var(--muted);font-size:11px;text-align:center}
 @media (max-width:1180px){
 main>section{display:block}
 .sec-head{top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 -8px 10px;padding:8px;background:var(--bar)}
@@ -899,7 +988,7 @@ nav.side .members{max-height:9em}
 main{margin-left:0;padding:16px}
 .grid{grid-template-columns:minmax(0,1fr)}
 }
-@media print{nav.side{display:none}main{margin-left:0}.sec-head,main>section.wide>.sec-head{position:static;background:none}}
+@media print{nav.side{display:none}main{margin-left:0}.sec-head,main>section.wide>.sec-head{position:static;background:none}svg circle.sel-mark{display:none}}
 """
 
 # Where a QC flag is shown: the section of the sample page and of the cohort page whose band in the side list takes
@@ -959,10 +1048,11 @@ def _kv(rows: list[list[object]]) -> str:
     return _table(["what", "value"], rows, cls="")
 
 
-def _nav(brand: str, items: list[tuple[str, str]], extra: str = "", marks: dict[str, tuple[str, int, str]] | None = None) -> str:
+def _nav(brand: str, items: list[tuple[str, str]], extra: str = "", marks: dict[str, tuple[str, int, str]] | None = None, top: str = "") -> str:
     """The side list: the brand ("<id> · <project>" on two lines), the theme switch, the sections as the bands of a
     chromosome, then `extra` (the member finder, the links to cohorts). `marks` gives a section its status: the band
-    takes the status ("warn" hatched, "fail" full), with the number of flagged items and what they are as the tooltip."""
+    takes the status ("warn" hatched, "fail" full), with the number of flagged items and what they are as the tooltip.
+    `top` goes between the theme switch and the sections (a sample page's previous and next member)."""
     name, _, project = brand.partition(" · ")
     cen = items[len(items) // 3][0] if len(items) >= 3 else None   # the pinch of the centromere: a third of the way down
     links = []
@@ -972,7 +1062,7 @@ def _nav(brand: str, items: list[tuple[str, str]], extra: str = "", marks: dict[
         count = f'<span class="n">{n}</span>' if status in ("warn", "fail") and n else ""
         links.append(f'<a href="#{sec_id}"{attrs}>{_title_html(title)}{count}</a>')
     return (f'<nav class="side"><div class="brand"><b>{_esc(name)}</b>' + (f"<span>{_esc(project)}</span>" if project else "") + "</div>"
-            + page_style.THEME_SWITCH + f'<div class="chrom">{"".join(links)}</div>{extra}</nav>')
+            + page_style.THEME_SWITCH + top + f'<div class="chrom">{"".join(links)}</div>{extra}</nav>')
 
 
 # the member finder of the cohort page's side list: every member is a link; typing narrows the list by id, QC status
@@ -982,9 +1072,114 @@ document.querySelectorAll('nav.side input.navfilter').forEach(function(inp){var 
 if(!box)return;var links=Array.from(box.querySelectorAll('a')),count=inp.parentNode.querySelector('.navcount');
 function apply(){var q=inp.value.trim().toLowerCase().split(/\\s+/).filter(Boolean),n=0;links.forEach(function(a){
 var k=a.dataset.k,hit=q.every(function(w){return k.indexOf(w)>=0;});a.hidden=!hit;n+=hit?1:0;});
-if(count)count.textContent=q.length?n+' of '+links.length:links.length+' members';}
+if(count)count.textContent=q.length?n+' of '+links.length:links.length+' members';
+window.ugc.carry.only=q.length?q.join(' '):null;}
+var only=window.ugc.param('only');if(only)inp.value=only;
 inp.addEventListener('input',apply);inp.addEventListener('keydown',function(e){if(e.key==='Enter'){
 var first=links.find(function(a){return !a.hidden;});if(first)first.click();}});apply();});
+"""
+
+# A sample page made with --cohort: the previous and the next member. The links in the page are the cohort's order;
+# with the cohort's member list beside the page (<cohort>.summary.members.js) and a filter in the address (?only=fail,
+# the text of the cohort page's member finder) they become the previous and next member that matches. Keys: k and j.
+PAGER_JS = r"""
+(function(){var box=document.querySelector('nav.side .pager');if(!box)return;
+var M=window.UGC_MEMBERS,me=box.dataset.me,only=(window.ugc.param('only')||'').trim().toLowerCase();
+var prev=box.querySelector('a[rel=prev]'),next=box.querySelector('a[rel=next]'),pos=box.querySelector('.pos');
+function set(a,r,before){if(r){a.setAttribute('href',r[0]+'.summary.html');a.textContent=before?'\u2039 '+r[0]:r[0]+' \u203a';a.hidden=false;}else{a.removeAttribute('href');a.hidden=true;}}
+if(M&&M.rows&&only){var words=only.split(/\s+/).filter(Boolean),rows=M.rows.filter(function(r){
+  var k=(r[0]+' '+r[1]+' '+r[2]).toLowerCase();return r[0]===me||words.every(function(w){return k.indexOf(w)>=0;});});
+  var i=rows.findIndex(function(r){return r[0]===me;});
+  if(i>=0){set(prev,rows[i-1],true);set(next,rows[i+1],false);pos.textContent=(i+1)+' of '+rows.length;pos.title='only: '+only;box.classList.add('filtered');}
+  window.ugc.carry.only=only;}
+document.addEventListener('keydown',function(e){if(e.ctrlKey||e.metaKey||e.altKey||(e.target.closest&&e.target.closest('input,textarea,select,button')))return;
+  var a=e.key==='j'?next:e.key==='k'?prev:null;if(a&&!a.hidden&&a.getAttribute('href'))a.click();});})();
+"""
+
+# The cohort page: a member, or the members of a sequencing run, marked in every chart and table. Chosen by a click
+# on a point, by the box above the distributions, by a run's mark button, or by ?m=<id>[,<id>...] in the address
+# (the link from a member's own page). A row that draws every member has the point; a row of a large cohort has
+# every member's value (data-v, in the order of #ugc-ids).
+PICK_JS = r"""
+(function(){var ids=null;try{ids=JSON.parse(document.getElementById('ugc-ids').textContent);}catch(e){}
+var inp=document.querySelector('input.pick'),cur=[],NS='http://www.w3.org/2000/svg';
+function mark(list){document.querySelectorAll('circle.sel-mark').forEach(function(c){c.remove();});
+  document.querySelectorAll('.sel').forEach(function(e){e.classList.remove('sel');});
+  cur=(list||[]).filter(function(x){return x&&(!ids||ids.indexOf(x)>=0);});var one=cur.length===1?cur[0]:'';
+  if(inp&&inp.value!==one)inp.value=one;window.ugc.setParam('m',cur.length&&cur.length<=40?cur.join(','):null);if(!cur.length)return;
+  var want={};cur.forEach(function(x){want[x]=ids?ids.indexOf(x):-1;});
+  document.querySelectorAll('svg g.row').forEach(function(g){var drawn={};
+    g.querySelectorAll('circle[data-m]').forEach(function(c){if(c.dataset.m in want)drawn[c.dataset.m]=c;});
+    var vals=g.dataset.v!==undefined?g.dataset.v.split(','):null;
+    cur.forEach(function(id){var x=null,y=+g.dataset.yc,d=drawn[id];
+      if(d){x=+d.getAttribute('cx');y=+d.getAttribute('cy');}
+      else if(vals&&want[id]>=0){var v=vals[want[id]];if(v!==undefined&&v!=='')x=+g.dataset.x0+(+v-+g.dataset.lo)/(+g.dataset.hi-+g.dataset.lo)*+g.dataset.w;}
+      if(x===null)return;var c=document.createElementNS(NS,'circle');c.setAttribute('class','sel-mark');
+      c.setAttribute('cx',x);c.setAttribute('cy',y);c.setAttribute('r',6.5);g.appendChild(c);});});
+  document.querySelectorAll('main td:first-child a').forEach(function(a){if(a.textContent in want)a.closest('tr').classList.add('sel');});
+  document.querySelectorAll('nav.side .members a').forEach(function(a){if(a.textContent.trim() in want)a.classList.add('sel');});
+  document.querySelectorAll('button.mark').forEach(function(b){if(b.dataset.ids===cur.join(' '))b.classList.add('sel');});}
+document.addEventListener('click',function(e){var t=e.target.closest?e.target:null;if(!t)return;
+  var c=t.closest('circle[data-m]');if(c){mark(cur.length===1&&cur[0]===c.dataset.m?[]:[c.dataset.m]);return;}
+  var b=t.closest('button.mark');if(b){var list=b.dataset.ids.split(' ').filter(Boolean);mark(cur.join(' ')===list.join(' ')?[]:list);}});
+if(inp)inp.addEventListener('change',function(){var v=inp.value.trim();mark(v?[v]:[]);});
+var m=window.ugc.param('m');if(m)mark(m.split(','));})();
+"""
+
+# The explorer page of a cohort: any two metrics of the members against each other, coloured by a grouping. The data
+# are in the page (#ugc-data: ids, metrics with a value per member, groups with a label per member); the choice
+# lives in the address (?x=&y=&c=&logx=&logy=), so a view can be sent. A click on a point opens the member's page.
+EXPLORE_JS = r"""
+(function(){var el=document.getElementById('ugc-explore');if(!el)return;var D,ugc=window.ugc;
+try{D=JSON.parse(document.getElementById('ugc-data').textContent);}catch(e){return;}
+var NS='http://www.w3.org/2000/svg',svg=el.querySelector('svg'),W=780,H=520,L=84,R=16,T=14,B=48,PW=W-L-R,PH=H-T-B;
+var sx=el.querySelector('select[name=x]'),sy=el.querySelector('select[name=y]'),sc=el.querySelector('select[name=c]'),
+    lx=el.querySelector('input[name=logx]'),ly=el.querySelector('input[name=logy]'),info=el.querySelector('.rho'),legend=el.querySelector('.legend');
+var TONES=['m1','m2','m3','m4','m5'],STATUS={pass:'ok',info:'m6',warn:'warn',fail:'bad'};
+function fill(sel,items,cur){items.forEach(function(m){var o=document.createElement('option');o.value=m.key;o.textContent=m.label;sel.appendChild(o);});
+  if(cur&&items.some(function(m){return m.key===cur;}))sel.value=cur;}
+function find(items,key){for(var i=0;i<items.length;i++)if(items[i].key===key)return items[i];return null;}
+function show(v,m){return v.toLocaleString('en-US',{minimumFractionDigits:m.digits,maximumFractionDigits:m.digits})+(m.unit||'');}
+function node(name,attrs,text){var e=document.createElementNS(NS,name);for(var k in attrs)e.setAttribute(k,attrs[k]);if(text!==undefined)e.textContent=text;return e;}
+function ticks(lo,hi){var raw=(hi-lo)/5,mag=Math.pow(10,Math.floor(Math.log10(raw))),step=[1,2,5,10].map(function(m){return m*mag;}).filter(function(s){return s>=raw;})[0]||10*mag,
+  out=[];for(var t=Math.ceil(lo/step)*step;t<=hi+step*1e-9;t+=step)out.push(+t.toPrecision(12));return out;}
+function ranks(a){var idx=a.map(function(v,i){return [v,i];}).sort(function(p,q){return p[0]-q[0];}),r=new Array(a.length),i=0;
+  while(i<idx.length){var j=i;while(j+1<idx.length&&idx[j+1][0]===idx[i][0])j++;for(var k=i;k<=j;k++)r[idx[k][1]]=(i+j)/2+1;i=j+1;}return r;}
+function spearman(xs,ys){var n=xs.length;if(n<3)return null;var a=ranks(xs),b=ranks(ys),ma=0,mb=0;
+  for(var i=0;i<n;i++){ma+=a[i];mb+=b[i];}ma/=n;mb/=n;var sab=0,saa=0,sbb=0;
+  for(i=0;i<n;i++){sab+=(a[i]-ma)*(b[i]-mb);saa+=(a[i]-ma)*(a[i]-ma);sbb+=(b[i]-mb)*(b[i]-mb);}return saa&&sbb?sab/Math.sqrt(saa*sbb):null;}
+fill(sx,D.metrics,ugc.param('x'));fill(sy,D.metrics,ugc.param('y')||(D.metrics[1]||D.metrics[0]).key);
+fill(sc,[{key:'',label:'nothing'}].concat(D.groups),ugc.param('c')===null?'status':ugc.param('c'));
+lx.checked=ugc.param('logx')==='1';ly.checked=ugc.param('logy')==='1';
+var marked={};(ugc.param('m')||'').split(',').filter(Boolean).forEach(function(x){marked[x]=1;});
+function draw(){var mx=find(D.metrics,sx.value),my=find(D.metrics,sy.value),g=find(D.groups,sc.value),pts=[];
+  D.ids.forEach(function(id,i){var x=mx.v[i],y=my.v[i];if(x===null||y===null||(lx.checked&&x<=0)||(ly.checked&&y<=0))return;
+    pts.push({id:id,x:lx.checked?Math.log10(x):x,y:ly.checked?Math.log10(y):y,rx:x,ry:y,c:g?String(g.v[i]===null||g.v[i]===''?'unknown':g.v[i]):''});});
+  svg.textContent='';legend.textContent='';
+  ['x','y','c'].forEach(function(k,n){ugc.setParam(k,[sx,sy,sc][n].value||null);});ugc.setParam('logx',lx.checked?'1':null);ugc.setParam('logy',ly.checked?'1':null);
+  if(!pts.length){info.textContent='No member has both values.';return;}
+  var xs=pts.map(function(p){return p.x;}),ys=pts.map(function(p){return p.y;}),x0=Math.min.apply(null,xs),x1=Math.max.apply(null,xs),
+      y0=Math.min.apply(null,ys),y1=Math.max.apply(null,ys);
+  if(x1<=x0){x0-=1;x1+=1;}if(y1<=y0){y0-=1;y1+=1;}var px=(x1-x0)*.05,py=(y1-y0)*.05;x0-=px;x1+=px;y0-=py;y1+=py;
+  function X(v){return L+(v-x0)/(x1-x0)*PW;}function Y(v){return T+PH-(v-y0)/(y1-y0)*PH;}
+  ticks(x0,x1).forEach(function(t){svg.appendChild(node('line',{x1:X(t),y1:T,x2:X(t),y2:T+PH}));
+    svg.appendChild(node('text',{x:X(t),y:T+PH+14,'text-anchor':'middle'},show(lx.checked?Math.pow(10,t):t,mx)));});
+  ticks(y0,y1).forEach(function(t){svg.appendChild(node('line',{x1:L,y1:Y(t),x2:L+PW,y2:Y(t)}));
+    svg.appendChild(node('text',{x:L-6,y:Y(t)+3,'text-anchor':'end'},show(ly.checked?Math.pow(10,t):t,my)));});
+  svg.appendChild(node('text',{x:L+PW/2,y:H-8,'text-anchor':'middle','font-weight':600},mx.label+(lx.checked?' (log scale)':'')));
+  svg.appendChild(node('text',{x:14,y:T+PH/2,'text-anchor':'middle','font-weight':600,transform:'rotate(-90 14 '+(T+PH/2)+')'},my.label+(ly.checked?' (log scale)':'')));
+  var count={};pts.forEach(function(p){count[p.c]=(count[p.c]||0)+1;});
+  var cats=Object.keys(count).sort(function(a,b){return count[b]-count[a]||(a<b?-1:1);}),cls={};
+  cats.forEach(function(c,i){cls[c]=!g?'pt':g.key==='status'?(STATUS[c]||'m6'):(i<TONES.length?TONES[i]:'m6');});
+  pts.forEach(function(p){var c=node('circle',{'class':cls[p.c],'data-m':p.id,cx:X(p.x).toFixed(1),cy:Y(p.y).toFixed(1),r:3.5,'fill-opacity':.85});
+    c.appendChild(node('title',{},p.id+': '+show(p.rx,mx)+', '+show(p.ry,my)+(p.c?' ('+p.c+')':'')));svg.appendChild(c);
+    if(marked[p.id])svg.appendChild(node('circle',{'class':'sel-mark',cx:X(p.x).toFixed(1),cy:Y(p.y).toFixed(1),r:7}));});
+  var rho=spearman(xs,ys);info.textContent=pts.length+' of '+D.ids.length+' members have both values'+(rho===null?'':'; Spearman rank correlation '+rho.toFixed(2));
+  if(g)cats.forEach(function(c,i){var s=document.createElement('span');s.innerHTML='<svg width="10" height="10" viewBox="0 0 10 10"><circle class="'+cls[c]+'" cx="5" cy="5" r="3.5"/></svg> ';
+    s.appendChild(document.createTextNode(c+' ('+count[c]+')'+(i>=TONES.length&&g.key!=='status'&&i===TONES.length?' and the groups after it share this colour':'')));legend.appendChild(s);});}
+svg.addEventListener('click',function(e){var c=e.target.closest?e.target.closest('circle[data-m]'):null;if(!c)return;
+  var set={theme:document.documentElement.getAttribute('data-theme')};for(var k in ugc.carry)set[k]=ugc.carry[k];location.href=ugc.href(c.dataset.m+'.summary.html',set);});
+[sx,sy,sc,lx,ly].forEach(function(e){e.addEventListener('change',draw);});draw();})();
 """
 
 # the band of the section in view is marked on the chromosome of the side list
@@ -1070,11 +1265,16 @@ def member_nav(rows: list[dict[str, object]]) -> str:
             f"<div class='navcount'>{len(rows)} members</div><div class='members'>{''.join(links)}</div>")
 
 
-def _page(title: str, nav: str, body: str) -> str:
+def _page(title: str, nav: str, body: str, *, before_script: str = "") -> str:
+    """The page. The scripts follow what the page holds: the member finder with the member list, the pager with a
+    sample page's previous and next member, the member picker with the cohort page's box. `before_script` is HTML
+    put before the page's script (a data block, the script tag of a file beside the page)."""
+    scripts = (REPORT_JS + (NAV_JS if "navfilter" in nav else "") + (PAGER_JS if 'class="pager"' in nav else "")
+               + (PICK_JS if 'class="pick"' in body else "") + (EXPLORE_JS if 'id="ugc-explore"' in body else "") + SECTION_JS)
     return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
             f"<title>{_esc(title)}</title><style>{REPORT_CSS}{SUMMARY_CSS}</style><script>{page_style.HEAD_JS}</script></head>"
-            f"<body>{nav}<main>{body}</main>"
-            f"<script>{REPORT_JS}{NAV_JS if 'navfilter' in nav else ''}{SECTION_JS}</script></body></html>")
+            f"<body>{nav}<main>{body}</main>{before_script}"
+            f"<script>{scripts}</script></body></html>")
 
 
 def _clip(text: str, n: int) -> Raw:
@@ -1112,8 +1312,92 @@ def _flags_table(qc: dict[str, object]) -> str:
         return "<p>No flags: every check passed.</p>"
     rows = [[_status_badge(str(f["severity"])), f["code"], f["message"],
              sv.fmt(f.get("value"), 2) if isinstance(f.get("value"), (int, float)) else (f.get("value") or ""),
-             sv.fmt(f.get("threshold"), 2) if isinstance(f.get("threshold"), (int, float)) else (f.get("threshold") or "")] for f in flags]
-    return _table(["severity", "flag", "message", "value", "threshold"], rows, cls="", row_status=[str(f["severity"]) for f in flags])
+             sv.fmt(f.get("threshold"), 2) if isinstance(f.get("threshold"), (int, float)) else (f.get("threshold") or ""),
+             Raw(page_help.inline(page_help.flag_action(str(f["code"]))))] for f in flags]
+    return _table(["severity", "flag", "message", "value", "threshold", "what to do"], rows, cls="", row_status=[str(f["severity"]) for f in flags])
+
+
+GENES_NOTE = ("A research aid, not a clinical report: it says how well the data cover each gene of the list, not whether a gene carries a "
+              "variant of consequence.")
+
+
+def gene_state(row: dict[str, object]) -> dict[str, bool | None]:
+    """What a gene's row amounts to: covered, in one phase block, assembled on both haplotypes (None: no such
+    result), and whether sawfish gives it another copy number than expected or a large structural variant
+    (sp.GENOME_LARGE_SV or more) touches it. Small variants in a gene are the rule, not a finding."""
+    covered, phased, asm = row.get("covered"), row.get("phased"), row.get("asm_both")
+    return {"covered": (float(covered) >= GENE_COVERED_MIN) if isinstance(covered, (int, float)) else None,
+            "phased": (float(phased) >= GENE_PHASED_MIN) if isinstance(phased, (int, float)) else None,
+            "assembled": (float(asm) >= GENE_ASM_MIN) if isinstance(asm, (int, float)) else None,
+            "cn": bool(row.get("cn")), "sv": bool(row.get("svs_large"))}
+
+
+def gene_dicts(block: dict[str, object] | None) -> list[dict[str, object]]:
+    cols: list[str] = (block or {}).get("columns") or []  # type: ignore[assignment]
+    return [dict(zip(cols, r)) for r in (block or {}).get("rows") or []]  # type: ignore[union-attr]
+
+
+def _genes_html(block: dict[str, object], depth_mean: object) -> str:
+    """The sample page's gene table: the cards, the genes worth a look (not covered, another copy number than
+    expected, a large structural variant, not assembled on both haplotypes), and every gene folded."""
+    rows = gene_dicts(block)
+    if not rows:
+        return "<p class='muted'>No gene of the list has a depth window in this sample.</p>"
+    states = [gene_state(r) for r in rows]
+    have_phase = any(s["phased"] is not None for s in states)
+    have_asm = any(s["assembled"] is not None for s in states)
+    mean = sv.finite(depth_mean)
+
+    def pct(v: object) -> str:
+        return f"{100 * float(v):.1f}%" if isinstance(v, (int, float)) else "–"
+
+    def line(r: dict[str, object]) -> list[object]:
+        rel = f" ({float(r['depth']) / mean:.2f} of the mean)" if mean and isinstance(r.get("depth"), (int, float)) else ""
+        blocks = r.get("phase_blocks")
+        return ([r["gene"], f"{r['chrom']}:{sv.fmt(r['start'])}", sv.fmt_bp(sv.finite(r["end"]) - sv.finite(r["start"])), sv.fmt(r.get("depth"), 1, "x") + rel,
+                 pct(r.get("covered")), sv.fmt(r.get("depth_min"), 1, "x")]
+                + ([("no block" if blocks == 0 else f"{pct(r.get('phased'))} in one of {sv.fmt(blocks)}" if sv.finite(blocks) > 1 else pct(r.get("phased")))
+                    if blocks is not None else "–", pct(r.get("roh")) if sv.finite(r.get("roh")) else ""] if have_phase else [])
+                + [r.get("cn") or "", r.get("svs") or ""]
+                + ([pct(r.get("asm_both")), pct(r.get("asm_reliable"))] if have_asm else []))
+
+    head = (["gene", "position", "length", "mean depth", f"windows at {sp.GENE_MIN_DEPTH:g}x or more", "lowest window"]
+            + (["in one phase block", "in a run of homozygosity"] if have_phase else [])
+            + ["copy number other than expected", "structural variants (PASS)"] + (["both haplotypes assembled", "assembled reliably"] if have_asm else []))
+    look = [r for r, s in zip(rows, states) if s["covered"] is False or s["cn"] or s["sv"] or s["assembled"] is False]
+    n = len(rows)
+    cards = ([("genes in the list", sv.fmt(n)), (f"covered ({100 * GENE_COVERED_MIN:g}% of windows at {sp.GENE_MIN_DEPTH:g}x)", sv.fmt(sum(1 for s in states if s["covered"])))]
+             + ([(f"in one phase block ({100 * GENE_PHASED_MIN:g}% of the gene)", sv.fmt(sum(1 for s in states if s["phased"])))] if have_phase else [])
+             + [(f"with a structural variant of {sv.fmt_bp(sp.GENOME_LARGE_SV)} or more", sv.fmt(sum(1 for s in states if s["sv"]))),
+                ("copy number other than expected", sv.fmt(sum(1 for s in states if s["cn"])))]
+             + ([(f"assembled on both haplotypes ({100 * GENE_ASM_MIN:g}%)", sv.fmt(sum(1 for s in states if s["assembled"])))] if have_asm else []))
+    return (f"<p class='small muted'>{_esc(GENES_NOTE)} The list: <code>{_esc(block.get('list'))}</code>.</p>" + _cards(cards)
+            + "<h3>Genes worth a look</h3>"
+            + (_table(head, [line(r) for r in look]) if look else "<p>None: every gene is covered, at the expected copy number, with no large structural variant in it"
+               + (" and assembled on both haplotypes" if have_asm else "") + ".</p>")
+            + f"<details><summary>all {n} genes</summary>" + _table(head, [line(r) for r in rows]) + "</details>"
+            + "<p class='small muted'>Depth is the mean of the 500 bp windows that overlap the gene's span, introns included. A gene is in one phase block "
+              "when one block of HiPhase spans it; \"no block\" means no heterozygous variant was phased there, as in a homozygous stretch. Copy number "
+              "is sawfish's, from depth, against 2 (1 on chrX and chrY of a male sample). The structural variants are the PASS calls that overlap the "
+              f"span: every genome has small ones in most long genes, so only one of {sv.fmt_bp(sp.GENOME_LARGE_SV)} or more puts a gene among those worth "
+              "a look. Not listed here: paralogous genes, where reads "
+              "of one copy can map to the other and depth alone looks fine (the targeted callers' section has those the pipeline resolves).</p>")
+
+
+def _sequencing_html(seq: dict[str, object]) -> str:
+    """Where and when the sample was sequenced, from its BAM's read groups."""
+    if not seq.get("movies"):
+        return ""
+
+    def join(key: str) -> str:
+        return ", ".join(str(x) for x in seq.get(key) or []) or "–"  # type: ignore[union-attr]
+
+    return ("<div><h3>Sequencing</h3>" + _kv([
+        ["instrument", f"{join('instruments')} ({join('models')})"], ["run date", join("dates")],
+        ["SMRT cells", f"{len(seq.get('movies') or [])}: {join('movies')}"],  # type: ignore[arg-type]
+        ["chemistry", join("chemistry")], ["binding kit / sequencing kit", f"{join('binding_kits')} / {join('sequencing_kits')}"],
+        ["basecaller", join("basecallers")]])
+        + "<p class='small muted'>From the read groups of the sample's BAM. On the cohort page the members are grouped by run.</p></div>")
 
 
 def _software_sections(prov: dict[str, object], tools: list[dict[str, object]], project_url: str, versions_note: str = "") -> str:
@@ -1452,8 +1736,11 @@ def _tr_cohort_html(tr_row: dict[str, object], cohort_id: str | None) -> str:
 def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, project_name: str, project_url: str,
                   cohort_links: list[tuple[str, str]] | None = None, identity_row: dict[str, object] | None = None,
                   identity_cohort: str | None = None, tr_row: dict[str, object] | None = None,
-                  tools_row: dict[str, str] | None = None, cell_row: dict[str, object] | None = None) -> str:
-    """The sample's page. `identity_row` is the sample's row of the cohort's cohort_qc tables (with the identity flags
+                  tools_row: dict[str, str] | None = None, cell_row: dict[str, object] | None = None,
+                  context_rows: list[dict[str, object]] | None = None, pager: dict[str, object] | None = None) -> str:
+    """The sample's page. `context_rows` are the sample's values among its cohort's (summary_cohort.member_context)
+    and `pager` its place in the cohort ({prev, next, index, n}): both only when the page is made with --cohort.
+    `identity_row` is the sample's row of the cohort's cohort_qc tables (with the identity flags
     the cohort page computed for it) when the page is made with --cohort and that cohort has a cohort_qc run; `tr_row`
     the sample's part of the cohort's cohort_tr tables (counts, the screen rows worth a look, its strongest outliers):
     cohort-level results reach the page at render time, never through the digest."""
@@ -1488,10 +1775,11 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
     for code in sorted(levels):
         by_section.setdefault(flag_section(code, False), []).append(code)
 
-    def add(sec_id: str, title: str, body: str) -> None:
+    def add(sec_id: str, title: str, body: str, *, wide: bool = False) -> None:
         sections.append((sec_id, title))
         codes = list(levels) if sec_id == "sec-overview" else by_section.get(sec_id, [])
-        parts.append(_sec(sec_id, title, body, flags=status_notes(sum(1 for c in codes if levels[c] == "fail"), sum(1 for c in codes if levels[c] == "warn"))))
+        parts.append(_sec(sec_id, title, body, wide=wide,
+                          flags=status_notes(sum(1 for c in codes if levels[c] == "fail"), sum(1 for c in codes if levels[c] == "warn"))))
 
     # overview
     cards = [("QC", _status_badge(str(qc.get("status", "pass")))), ("sex (sheet)", s.get("sex_sheet") or "–"),
@@ -1514,13 +1802,28 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
            + " were made outside this project; the run manifest names the files and the producing programs.</p>"
            if s.get("entry_kind", "reads") != "reads" else ""))
 
+    # among the cohort: the member's value in every metric of the cohort page's distributions, on the cohort's spread
+    if context_rows and identity_cohort:
+        metric_help = [[r["label"], Raw(page_help.inline(page_help.METRIC_HELP.get(str(r["key"]), "")))] for r in context_rows
+                       if r.get("value") is not None and page_help.METRIC_HELP.get(str(r["key"]))]
+        n_cohort = max((int(sv.finite(r.get("n"))) for r in context_rows), default=0)
+        add("sec-context", f"Among cohort {identity_cohort}",
+            f"<p class='small muted'>This sample (the diamond) on the spread of the {n_cohort} members of {_esc(identity_cohort)}: the line is the cohort's "
+            "5th to 95th percentile, the box its interquartile range, the tick its median, a dashed line a QC threshold. A red ring instead of the "
+            "diamond: an outlier (beyond median ± 3 MAD) or past the threshold. The rows that follow the sex chromosomes compare with the "
+            "members of the same sex. "
+            f'<a href="{_esc(identity_cohort)}.summary.html?m={_esc(sid)}#sec-distributions">See it among every member on the cohort page.</a></p>'
+            + sv.context(context_rows, width=520)
+            + ("<details><summary>What these metrics are</summary>" + _table(["metric", "what it measures, and what moves it"], metric_help, cls="") + "</details>"
+               if metric_help else ""))
+
     # reads
     add("sec-reads", "Reads", '<div class="grid"><div>' + _kv([
         ["reads", sv.fmt(reads.get("read_count"))], ["mapped reads", f"{sv.fmt(reads.get('mapped_read_count'))} ({sv.fmt(reads.get('mapped_read_percent'), 2)}%)"],
         ["read length mean / median / N50", f"{sv.fmt(reads.get('read_length_mean'), 0)} / {sv.fmt(reads.get('read_length_median'), 0)} / {sv.fmt(reads.get('read_length_n50'), 0)} bp"],
         ["read quality mean / median", f"{sv.fmt(reads.get('read_quality_mean'), 1)} / {sv.fmt(reads.get('read_quality_median'), 1)}"],
         ["gap-compressed identity mean / median", f"{sv.fmt(reads.get('gap_compressed_identity_mean'), 2)} / {sv.fmt(reads.get('gap_compressed_identity_median'), 2)} %"]])
-        + "</div></div>")
+        + "</div>" + _sequencing_html(d.get("sequencing") or {}) + "</div>")  # type: ignore[arg-type]
 
     # coverage
     ratios: dict[str, object] = cov.get("ratios", {})  # type: ignore[assignment]
@@ -1544,9 +1847,44 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
         + "</div><div><h3>Most common copy number (sawfish)</h3>"
         + (_table(["chromosome", "copy number", "bases"], cn_rows, cls="") if cn_rows else "<p class='muted'>Not available.</p>")
         + "</div></div>"
-        + f"<h3>Depth along the genome ({sv.fmt_bp(track.get('bin_bp')) if track.get('bin_bp') else '–'} bins) with copy-number segments</h3>"
-        + sv.legend([("depth per bin", "m1"), ("copy number (0–4 scale)", "m4"), ("mean depth, dashed", "warn")])
-        + sv.track(track_rows, baseline=sv.finite(cov.get("mean")) or None))
+        + '<p class="small muted">Depth along the chromosomes, with the copy-number segments: <a href="#sec-genome">the genome in one picture</a>, below.</p>')
+
+    # the genome in one picture: what the sample's results say along each chromosome, on one axis
+    asm_regions: dict[str, dict[str, object]] = ((d.get("assembly") or {}).get("regions") or {})  # type: ignore[union-attr, assignment]
+    reliable_bins: dict[str, dict[str, object]] = (asm_regions.get("reliable") or {}).get("chroms") or {}  # type: ignore[assignment]
+    phase_segs: dict[str, list[list[int]]] | None = (ph.get("blocks") or {}).get("segments")  # type: ignore[union-attr, assignment]
+    roh_segs: dict[str, list[list[int]]] | None = (smv.get("roh") or {}).get("segments")  # type: ignore[union-attr, assignment]
+    large_svs: list[list[object]] | None = svd.get("large")  # type: ignore[assignment]
+    by_chrom_sv: dict[str, list[list[object]]] = {}
+    for c, s, e, kind in large_svs or []:
+        by_chrom_sv.setdefault(str(c), []).append([s, e, kind])
+    genome_rows = [{**r, "phase": (phase_segs.get(str(r["chrom"]), []) if phase_segs is not None else None),
+                    "roh": (roh_segs.get(str(r["chrom"]), []) if roh_segs is not None else None),
+                    "sv": (by_chrom_sv.get(str(r["chrom"]), []) if large_svs is not None else None),
+                    "asm": ((reliable_bins.get(str(r["chrom"])) or {}).get("bins") or [] if reliable_bins else None)} for r in track_rows]
+    if genome_rows:
+        lanes = [("depth per bin", "m1"), ("copy number (0–4 scale)", "m4"), ("mean depth, dashed", "warn")]
+        lane_notes = []
+        if phase_segs is not None:
+            lanes.append(("phase blocks", "m5"))
+            lane_notes.append(f"the phase blocks of {sv.fmt_bp(sp.GENOME_MIN_SEGMENT)} and more (two tones in turn; a gap is where phasing breaks or the blocks are short)")
+        if roh_segs is not None:
+            lanes.append(("runs of homozygosity", "m2"))
+            lane_notes.append(f"the runs of homozygosity of {sv.fmt_bp(sp.GENOME_MIN_SEGMENT)} and more")
+        if large_svs is not None:
+            lanes += [("deletion", "m4"), ("duplication", "m3"), ("inversion", "m5"), ("insertion", "m2")]
+            n_large = svd.get("n_large")
+            lane_notes.append(f"the PASS structural variants of {sv.fmt_bp(sp.GENOME_LARGE_SV)} and more ({sv.fmt(n_large)}"
+                              + (f", the {sp.GENOME_MAX_SVS} longest drawn" if sv.finite(n_large) > sp.GENOME_MAX_SVS else "") + "), a mark each, as long as the variant")
+        if reliable_bins:
+            lanes.append(("assembled reliably", "m3"))
+            lane_notes.append("the share of each bin both haplotypes of the assembly cover outside Flagger's flagged regions (full colour: all of it)")
+        add("sec-genome", "The genome in one picture",
+            f"<p class='small muted'>A row per chromosome, all on one scale. On top, the mean depth per {sv.fmt_bp(track.get('bin_bp'))} bin with the sample's mean "
+            "dashed and sawfish's copy number as a line (the lane's height is 0 to 4 copies). Under it, on the same axis: "
+            + "; ".join(lane_notes) + ". Things that line up are the point: a dip in depth under a deletion, a run of homozygosity where the phase "
+            "blocks stop, a gap in the assembly at a duplication. Hover for positions.</p>"
+            + sv.legend(lanes) + sv.karyogram(genome_rows, baseline=sv.finite(cov.get("mean")) or None), wide=True)
 
     # small variants
     roh: dict[str, object] = smv.get("roh", {})  # type: ignore[assignment]
@@ -1670,6 +2008,11 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
         + "<h3>kivvi (KIV-2 and D4Z4 repeats)</h3>"
         + (_table(["repeat", "copy number", "complete alleles", "repeat depth", "genome depth", "status"], kivvi_rows, cls="") if kivvi_rows else "<p class='muted'>Not available.</p>"))
 
+
+    # the gene table
+    if d.get("genes"):
+        add("sec-genes", "Medically relevant genes", _genes_html(d["genes"], cov.get("mean")), wide=True)  # type: ignore[arg-type]
+
     # assembly
     asm: dict[str, object] = d.get("assembly", {})  # type: ignore[assignment]
     if asm:
@@ -1722,17 +2065,50 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
         target = sec_id if sec_id in on_page else "sec-overview"   # a flag whose section this page lacks: the overview's flag table has it
         codes = sorted(set(codes) | set(marks[target][2].split(", ")) if target in marks else set(codes))
         marks[target] = ("fail" if any(levels[c] == "fail" for c in codes) else "warn", len(codes), ", ".join(codes))
-    nav = _nav(f"{sid} · {project_name}", sections, extra, marks)
+    top, before = "", ""
+    if pager and identity_cohort:
+        def side(other: object, rel: str, key: str, text: str) -> str:
+            if not other:
+                return f'<a rel="{rel}" hidden></a>'
+            return f'<a rel="{rel}" href="{_esc(other)}.summary.html" title="{text} member of {_esc(identity_cohort)} (key {key})">' + \
+                   (f"‹ {_esc(other)}" if rel == "prev" else f"{_esc(other)} ›") + "</a>"
+        top = (f'<div class="pager" data-me="{_esc(sid)}">' + side(pager.get("prev"), "prev", "k", "previous")
+               + f'<span class="pos">{_esc(pager.get("index"))} of {_esc(pager.get("n"))}</span>' + side(pager.get("next"), "next", "j", "next") + "</div>")
+        before = f'<script src="{_esc(identity_cohort)}.summary.members.js"></script>'
+    nav = _nav(f"{sid} · {project_name}", sections, extra, marks, top)
     header = f"<h1>{_esc(sid)} analysis summary</h1>"
-    return _page(f"{sid} analysis summary", nav, header + "".join(parts))
+    return _page(f"{sid} analysis summary", nav, header + "".join(parts), before_script=before)
 
 
 # ---- orchestration -----------------------------------------------------------------------------
 
 
-def _digest_job(args: tuple[Sources, dict[str, float], float]) -> dict[str, object]:
-    src, thr, y = args
-    return build_digest(src, thr, y)
+def _digest_job(args: tuple[Sources, dict[str, float], float, dict[str, list[tuple[int, int, str]]] | None, str]) -> dict[str, object]:
+    src, thr, y, genes, genes_name = args
+    return build_digest(src, thr, y, genes, genes_name)
+
+
+def genes_of(cfg: Config) -> tuple[dict[str, list[tuple[int, int, str]]] | None, str]:
+    """The gene list of the gene table and its file's name: `genes_bed` of config.json, else the reference map's
+    medical_genes_bed (GIAB's challenging medically relevant genes). None when there is none (a map from before
+    1.2.0): the pages then have no gene table."""
+    path = Path(cfg.genes_bed) if cfg.genes_bed else None
+    if path is None:
+        try:
+            for line in sp.read_lines(Path(cfg.ref_map_file)):
+                k, _, v = line.rstrip("\n").partition("\t")
+                if k == "medical_genes_bed" and v:
+                    path = Path(v)
+        except OSError:
+            path = None
+    if path is None or not path.exists():
+        if cfg.genes_bed:
+            raise UgcError(f"genes_bed in config.json names {cfg.genes_bed}, which does not exist")
+        return None, ""
+    genes = sp.read_genes_bed(sp.read_lines(path))
+    if not genes:
+        raise UgcError(f"the gene list {path} holds no row of chrom, start, end, name")
+    return genes, path.name
 
 
 def y_threshold_of(code: CodeInfo) -> float:
@@ -1793,7 +2169,8 @@ def collect_digests(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str
         # each digest is written the moment it is built: an interrupted run (hours for hundreds of whole-genome
         # members, 30 to 40 s each on one process) resumes where it stopped, the written ones being fresh
         meter = Meter(f"digests ({jobs} process{'es' if jobs > 1 else ''})")
-        work = [(sources[sid], thr, y) for sid in to_build]
+        genes, genes_name = genes_of(cfg)
+        work = [(sources[sid], thr, y, genes, genes_name) for sid in to_build]
 
         def keep(sid: str, digest: dict[str, object], i: int) -> None:
             digest["qc"] = qc_flags(digest, thr)
@@ -1870,6 +2247,19 @@ def run(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str] | None, co
             for msid, counts in (trd.get("members") or {}).items():  # type: ignore[union-attr]
                 tr_rows[msid] = {"counts": counts, "findings": [f for f in trd.get("findings", []) if f.get("sample_id") == msid],  # type: ignore[union-attr]
                                  "outliers": (trd.get("outliers_top") or {}).get(msid, [])}  # type: ignore[union-attr]
+    context: dict[str, list[dict[str, object]]] = {}
+    pagers: dict[str, dict[str, object]] = {}
+    if cohort and cdigest is not None:
+        from .summary_cohort import member_context  # noqa: PLC0415
+        context = member_context(cdigest)
+        present_rows = [r for r in cdigest.get("members", []) if r.get("present")]  # type: ignore[union-attr]
+        order = [str(r["id"]) for r in present_rows]
+        for n, msid in enumerate(order):
+            pagers[msid] = {"prev": order[n - 1] if n else None, "next": order[n + 1] if n + 1 < len(order) else None, "index": n + 1, "n": len(order)}
+        # the member list beside the pages: a sample page reads it to step through the members a filter keeps
+        rows_js = [[str(r["id"]), str(r.get("qc_status") or ""), " ".join(str(f) for f in r.get("flags") or [])] for r in present_rows]  # type: ignore[union-attr]
+        (out_dir / f"{cohort.cohort_id}.summary.members.js").write_text(
+            "window.UGC_MEMBERS=" + json.dumps({"cohort": cohort.cohort_id, "rows": rows_js}, separators=(",", ":")) + ";\n")
     asm_passed: list[str] = []
     for i, sid in enumerate(targets):
         if sid not in digests:
@@ -1881,17 +2271,19 @@ def run(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str] | None, co
         links = cohort_links or [(c, f"{c}.summary.html") for c in db.sample_cohorts(sid) if (out_dir / f"{c}.summary.html").exists()]
         hpath.write_text(render_sample(digest, tools, project_name=project_name, project_url=cfg.project_url or DEFAULT_PROJECT_URL,
                                        cohort_links=links, identity_row=identity_rows.get(sid), identity_cohort=cohort.cohort_id if cohort else None,
-                                       tr_row=tr_rows.get(sid), tools_row=member_tools(db, digest), cell_row=cell_rows.get(sid)))
+                                       tr_row=tr_rows.get(sid), tools_row=member_tools(db, digest), cell_row=cell_rows.get(sid),
+                                       context_rows=context.get(sid), pager=pagers.get(sid)))
         written.append(hpath)
         diag(f"{sid}: digest {'rebuilt' if sid in to_build else 'reused'}, wrote {hpath.name}")
         if (i + 1) % 50 == 0:
             diag(f"{i + 1}/{len(targets)} samples")
     if cohort and cdigest is not None:
-        from .summary_cohort import render_cohort  # noqa: PLC0415
+        from .summary_cohort import render_cohort, render_explorer  # noqa: PLC0415
         write_json(out_dir / f"{cohort.cohort_id}.summary.json", cdigest)
         cpath = out_dir / f"{cohort.cohort_id}.summary.html"
         cpath.write_text(render_cohort(cdigest, tools, project_name=project_name, project_url=cfg.project_url or DEFAULT_PROJECT_URL))
         written.append(cpath)
+        (out_dir / f"{cohort.cohort_id}.explore.html").write_text(render_explorer(cdigest, project_name=project_name))
         diag(f"{cohort.cohort_id}: wrote {cpath.name} ({len(cdigest.get('members', []))} members)")  # type: ignore[arg-type]
     if pass_list is not None:
         sheet_order = {sid: i for i, sid in enumerate(db.list_sample_ids())}

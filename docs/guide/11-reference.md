@@ -306,6 +306,7 @@ SIGINT or SIGTERM.
 | `summary_thresholds` | `{}` | `ugc-wgw summary` QC thresholds, e.g. `{"depth_mean_min": 25}` (chapter 07). |
 | `input_thresholds` | `{}` | Floors of the input BAM check at `samples add` and `samples check`: `file_reads_min` (1000), `sample_gbases_min` (30); `0` disables one (chapter 05). |
 | `project_url` | the public repository | Repository link printed in the analysis summaries. |
+| `genes_bed` | the reference map's `medical_genes_bed` | The gene list of the summary pages' gene table: a BED of chromosome, start, end, name (chapter 14). Digests built before the change keep the old list until `summary --force`. |
 | `deepvariant` | `"cpu"` | `cpu`, `gpu`, `parabricks`, `pbdv` or `pbdv-cpu`: the small-variant caller of `singleton` and `upstream` (chapter 12). |
 | `aligner` | `"pbmm2"` | `pbmm2` or `pbalign` (pblab, preview; `pbweave` is read as `pbalign`): the aligner of the HiFi reads in `singleton` and `upstream`. |
 | `assembler` | `"hifiasm"` | `hifiasm` or `pbhifiasm` (pblab, preview; no trio binning): the assembler of the `assembly` stage. |

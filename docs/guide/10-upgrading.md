@@ -444,6 +444,31 @@ assemblies and a hundred-member whole-genome graph (chapter 15):
   `--site` (the check mistook a comment of the configuration for a
   site value).
 
+## 1.2.0: pages to work with
+
+1.2.0 changes the pages and adds one small reference file. No workflow
+changes: a stage submitted at 1.2.0 replays every task of 1.1.0 (with
+the one exception 1.1.0 already has, a standalone run after a new pblab
+image, which 1.2.0 does not add to).
+
+- **The install brings the gene list**
+  (`<references>/ugc-wgw-genes-0.1.0/`, chapter 04) and the new
+  version's reference map names it. A project moved with `upgrade`
+  reads the new map. A project that stays on an older map has no gene
+  table and loses nothing else.
+- **Every sample's digest is built anew at the next `ugc-wgw summary`**
+  (schema 6): as long as the first time, 30 to 40 s a whole-genome
+  sample on one process, so give a large cohort `--jobs`. An
+  interrupted run resumes where it stopped.
+- **The pages are larger**: a sample page with an assembly about
+  440 kB where it was 155 kB; with them come `<cohort>.explore.html`
+  and `<cohort>.summary.members.js`. Copy the folder, not single
+  files, when the previous and next links should follow a filter.
+- **A page made without `--cohort`** has no cohort context, no
+  previous and next member, and no batches: those are the cohort's.
+- **Your own gene list**: `genes_bed` in `config.json` (chapter 11),
+  then `summary --force` once.
+
 ## When to re-initialise instead
 
 - The new bundle changes `config.json`'s schema (the driver refuses to load

@@ -3,11 +3,13 @@ the cohort stages' own small outputs (merged SV VCF header and INFO, trgt-lps di
 See docs/guide/07-results.md ("Analysis summary")."""
 from __future__ import annotations
 
+import bisect
+import json
 import math
 import statistics
 from pathlib import Path
 
-from . import export
+from . import export, page_help
 from . import summary_parsers as sp
 from . import summary_svg as sv
 from .db import Cohort, RunRecord
@@ -15,8 +17,8 @@ from .inputs import SEX_TO_GROUP
 from .layout import run_files
 from .outputs import Outputs
 from .report import Raw, _bytes, _esc, _table, big_table
-from .summary import (DIGEST_SCHEMA, _cards, _clip, _has_read_data, _kv, _nav, _page, _sec, _software_sections, _status_badge, flag_section,
-                      member_nav, status_notes)
+from .summary import (DIGEST_SCHEMA, GENE_ASM_MIN, GENE_COVERED_MIN, GENE_PHASED_MIN, GENES_NOTE, _cards, _clip, _has_read_data, _kv, _nav, _page,
+                      _sec, _software_sections, _status_badge, flag_section, gene_dicts, gene_state, member_nav, status_notes)
 from .util import UgcError, read_json, utc_now
 
 # (key, label, digits, unit, path into the sample digest, threshold key or None)
@@ -142,6 +144,297 @@ def _outliers_by_sex(values: dict[str, float], sex_of: dict[str, str]) -> tuple[
         outliers += out
         reference.update({k: med for k in out})
     return sorted(outliers), groups, reference
+
+
+def member_context(cdigest: dict[str, object]) -> dict[str, list[dict[str, object]]]:
+    """Per member, its value in each metric of the cohort's distributions with where it stands among the others:
+    the percentile (the share of members with a lower value, ties counted half), the cohort's 5th, 25th, 50th, 75th
+    and 95th percentile and its extremes, the threshold, and whether the member is an outlier or past the threshold.
+    For a metric that follows the sex chromosomes the others are the members of the same sex (the sex the run
+    used), as in the cohort's own outliers. The rows of a sample page's "Among cohort" section."""
+    dist: dict[str, dict[str, object]] = cdigest.get("distributions") or {}  # type: ignore[assignment]
+    sex_of = {str(r["id"]): str(r.get("sex_used") or r.get("sex_inferred") or "") for r in cdigest.get("members", []) if r.get("present")}  # type: ignore[union-attr]
+    out: dict[str, list[dict[str, object]]] = {}
+    for key, label, digits, unit, _path, _tkey, _direction in MEMBER_METRICS:
+        g = dist.get(key)
+        if not g or not g.get("values"):
+            continue
+        values: dict[str, float] = g["values"]  # type: ignore[assignment]
+        groups: dict[str, dict[str, float]] = {}
+        for sid, v in values.items():
+            groups.setdefault(sex_of.get(sid, "") if key in SEX_METRICS else "", {})[sid] = v
+        flagged = set(g.get("outliers") or []) | set(g.get("beyond_threshold") or [])  # type: ignore[arg-type]
+        for group, mine in groups.items():
+            ordered = sorted(mine.values())
+            n = len(ordered)
+            q = lambda f: ordered[min(n - 1, int(f * n))]  # noqa: E731
+            base = {"key": key, "label": label, "digits": digits, "unit": unit, "n": n, "p5": q(0.05), "q1": q(0.25), "med": q(0.5), "q3": q(0.75),
+                    "p95": q(0.95), "lo": ordered[0], "hi": ordered[-1], "threshold": g.get("threshold"), "help": page_help.METRIC_HELP.get(key, ""),
+                    "of": (f"{n} {group.lower()} members" if group else f"{n} members of unknown sex") if key in SEX_METRICS else f"{n} members"}
+            for sid, v in mine.items():
+                below, upto = bisect.bisect_left(ordered, v), bisect.bisect_right(ordered, v)
+                pct = 100.0 * (below + (upto - below - 1) / 2) / (n - 1) if n > 1 else None
+                out.setdefault(sid, []).append({**base, "value": v, "pct": pct, "flagged": sid in flagged})
+    return out
+
+
+BATCH_METRICS = ("depth_mean", "read_n50", "read_q_median", "block_ng50")   # what a sequencing run is looked at by
+BATCH_MIN_MEMBERS = 3                                                        # a run's median counts among the runs' from this many members
+
+
+def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
+    """The members by sequencing run (instrument, date and time of the run: the read groups of each member's BAM). Per
+    run: its date, instrument, the SMRT cells seen, its members and the median of each BATCH_METRICS among them; `odd`
+    names the metrics in which the run's median lies beyond the other runs' (median ± 3 scaled MADs over the runs of
+    BATCH_MIN_MEMBERS members and more, from four such runs): a batch to look at, not a flag. A member sequenced on
+    several runs is in each. Per instrument: members and runs."""
+    runs: dict[str, dict[str, object]] = {}
+    instruments: dict[str, dict[str, object]] = {}
+    without = []
+    for r in present:
+        if not r.get("runs"):
+            without.append(str(r["id"]))
+            continue
+        for run in r["runs"]:  # type: ignore[union-attr]
+            inst, _, stamp = str(run).partition("_")
+            b = runs.setdefault(str(run), {"run": run, "instrument": inst, "date": f"20{stamp[0:2]}-{stamp[2:4]}-{stamp[4:6]}" if len(stamp) >= 6 else None,
+                                           "cells": set(), "members": []})
+            b["members"].append(str(r["id"]))  # type: ignore[union-attr]
+            b["cells"].update(m for m in r.get("movies") or [] if str(m).startswith(str(run)))  # type: ignore[union-attr]
+        for inst in str(r.get("instrument") or "").split(", "):
+            i = instruments.setdefault(inst, {"instrument": inst, "members": 0, "runs": set()})
+            i["members"] += 1  # type: ignore[operator]
+            i["runs"].update(x for x in r["runs"] if str(x).startswith(inst + "_"))  # type: ignore[union-attr]
+    by_id = {str(r["id"]): r for r in present}
+    out_runs = []
+    for b in runs.values():
+        meds = {}
+        for key in BATCH_METRICS:
+            vals = [float(by_id[m][key]) for m in b["members"] if by_id[m].get(key) is not None]  # type: ignore[union-attr, arg-type]
+            meds[key] = statistics.median(vals) if vals else None
+        out_runs.append({**b, "cells": sorted(b["cells"]), "n": len(b["members"]), "medians": meds, "odd": []})  # type: ignore[arg-type, call-overload]
+    for key in BATCH_METRICS:
+        full = {str(b["run"]): float(b["medians"][key]) for b in out_runs if b["n"] >= BATCH_MIN_MEMBERS and b["medians"][key] is not None}  # type: ignore[index, arg-type]
+        _med, _mad, odd = _outliers(full)
+        for b in out_runs:
+            if b["run"] in odd:
+                b["odd"].append(key)  # type: ignore[union-attr]
+    out_runs.sort(key=lambda b: (str(b["date"]), str(b["run"])))
+    return {"available": bool(out_runs), "runs": out_runs, "without": without,
+            "instruments": [{**i, "runs": len(i["runs"])} for i in sorted(instruments.values(), key=lambda i: str(i["instrument"]))]}  # type: ignore[arg-type]
+
+
+def _batches_html(block: dict[str, object], present: list[dict[str, object]], dist: dict[str, dict[str, object]], link) -> str:  # type: ignore[no-untyped-def]
+    """The cohort page's "Sequencing batches": the metrics a run is looked at by against the sequencing date, and
+    the runs with their members' medians (a median beyond the other runs' is marked) and a button that marks a
+    run's members in every chart of the page."""
+    runs: list[dict[str, object]] = block.get("runs") or []  # type: ignore[assignment]
+    labels = {key: (label, digits, unit) for key, label, digits, unit, _p, _t, _d in MEMBER_METRICS}
+    dates = sorted(str(b["date"]) for b in runs if b.get("date"))
+    charts = ""
+    for key in BATCH_METRICS:
+        label, digits, unit = labels[key]
+        pts = [(str(r["id"]), str(r["run_date"]), float(r[key])) for r in present if r.get("run_date") and r.get(key) is not None]  # type: ignore[arg-type]
+        flagged = set((dist.get(key) or {}).get("outliers") or []) | set((dist.get(key) or {}).get("beyond_threshold") or [])  # type: ignore[arg-type]
+        charts += "<div>" + sv.over_time(pts, title=label, digits=digits, unit=unit, flagged=flagged) + "</div>"
+
+    def med(b: dict[str, object], key: str) -> object:
+        _label, digits, unit = labels[key]
+        text = sv.fmt(b["medians"].get(key), digits, unit)  # type: ignore[union-attr]
+        return Raw(f'<span class="flag-warn" title="beyond the other runs\' medians">{_esc(text)}</span>') if key in (b.get("odd") or []) else text  # type: ignore[operator]
+
+    rows = [[b.get("date") or "–", b["run"], b["instrument"], len(b.get("cells") or []), b["n"]] + [med(b, k) for k in BATCH_METRICS]  # type: ignore[arg-type]
+            + [Raw(f'<button type="button" class="dl mark" data-ids="{_esc(" ".join(b["members"]))}">mark</button> '  # type: ignore[arg-type]
+                   + ", ".join(str(link(x)) for x in b["members"][:12]) + (f" and {b['n'] - 12} more" if b["n"] > 12 else ""))] for b in runs]  # type: ignore[index, operator]
+    n_odd = sum(1 for b in runs if b.get("odd"))
+    instruments: list[dict[str, object]] = block.get("instruments") or []  # type: ignore[assignment]
+    without: list[str] = block.get("without") or []  # type: ignore[assignment]
+    cards = [("sequencing runs", sv.fmt(len(runs))), ("instruments", sv.fmt(len(instruments))), ("first run", dates[0] if dates else "–"),
+             ("last run", dates[-1] if dates else "–"), ("runs with a median apart from the others", sv.fmt(n_odd))]
+    return (_cards(cards)
+            + "<p class='small muted'>From the read groups of each member's BAM: a run is an instrument at a date and time, its SMRT cells share it. A "
+              "member is drawn at its first run's date. What to look for: a step or a drift over time, or one run apart from the others, in a metric "
+              "that should not depend on the day (read quality and length are the sequencing's; depth and phasing follow them). Click a point, or "
+              "a run's <b>mark</b> button, to ring its members in every chart of the page.</p>"
+            + f'<div class="grid">{charts}</div>'
+            + "<h3>Runs</h3>"
+            + big_table(["date", "run", "instrument", "cells", "members"] + ["median " + labels[k][0] for k in BATCH_METRICS] + ["who"], rows,
+                        what=f"{len(runs)} sequencing runs")
+            + (f"<p class='small muted'>A median in orange lies beyond the other runs' medians (median ± 3 scaled MADs over the runs with "
+               f"{BATCH_MIN_MEMBERS} members or more, from four such runs): a batch to look at, not a flag.</p>")
+            + ("<h3>Instruments</h3>" + _table(["instrument", "members", "runs"], [[i["instrument"], i["members"], i["runs"]] for i in instruments], cls="")
+               if len(instruments) > 1 else "")
+            + (f"<p class='small muted'>Without read groups (an input that came as calls, or a header without them): {', '.join(_esc(x) for x in without[:30])}"
+               + (f" and {len(without) - 30} more" if len(without) > 30 else "") + ".</p>" if without else ""))
+
+
+def explorer_data(d: dict[str, object]) -> dict[str, object]:
+    """What the explorer page plots: the members' ids, every metric of the cohort digest's distributions with a
+    value per member (None where a member has none), and the groupings a point can be coloured by (QC status, sex,
+    predicted ancestry, instrument, sequencing run, chemistry, the aligner and caller, and each flag as carried or
+    not), each with a label per member. A grouping that says the same of every member is left out."""
+    present = [r for r in d.get("members", []) if r.get("present")]  # type: ignore[union-attr]
+    ids = [str(r["id"]) for r in present]
+    dist: dict[str, dict[str, object]] = d.get("distributions") or {}  # type: ignore[assignment]
+    metrics = []
+    for key, g in dist.items():
+        values: dict[str, float] = g.get("values") or {}  # type: ignore[assignment]
+        if g.get("label") and len(values) >= 2:
+            metrics.append({"key": key, "label": g["label"], "digits": int(sv.finite(g.get("digits"))), "unit": g.get("unit") or "",
+                            "v": [values.get(m) for m in ids]})
+    ancestry: dict[str, str] = ((d.get("callsets") or {}).get("cohort_qc") or {}).get("ancestry") or {}  # type: ignore[union-attr, assignment]
+    groups: list[dict[str, object]] = [
+        {"key": "status", "label": "QC status", "v": [str(r.get("qc_status") or "") for r in present]},
+        {"key": "sex", "label": "sex (the one the run used)", "v": [str(r.get("sex_used") or r.get("sex_inferred") or "") for r in present]},
+        {"key": "ancestry", "label": "predicted ancestry (cohort_qc)", "v": [ancestry.get(m, "") for m in ids]},
+        {"key": "instrument", "label": "instrument", "v": [str(r.get("instrument") or "") for r in present]},
+        {"key": "run", "label": "sequencing run (the first)", "v": [str((r.get("runs") or [""])[0]) for r in present]},  # type: ignore[index]
+        {"key": "chemistry", "label": "chemistry", "v": [str(r.get("chemistry") or "") for r in present]},
+        {"key": "tools", "label": "aligner and caller", "v": [str(r.get("tools") or "") for r in present]}]
+    flags = sorted({str(f) for r in present for f in r.get("flags") or []})  # type: ignore[union-attr]
+    groups += [{"key": f"flag:{f}", "label": f"flag {f}", "v": ["flagged" if f in (r.get("flags") or []) else "not flagged" for r in present]} for f in flags]  # type: ignore[operator]
+    return {"ids": ids, "metrics": metrics, "groups": [g for g in groups if len(set(g["v"])) > 1]}  # type: ignore[arg-type]
+
+
+def render_explorer(d: dict[str, object], *, project_name: str) -> str:
+    """The explorer page of a cohort (<cohort>.explore.html): two metrics against each other, coloured by a grouping."""
+    cid = str(d["cohort"]["id"])  # type: ignore[index]
+    data = explorer_data(d)
+    back = f'<div class="sub">cohort</div><a href="{_esc(cid)}.summary.html">{_esc(cid)} summary</a>'
+    if len(data["metrics"]) < 2:  # type: ignore[arg-type]
+        body = "<p class='muted'>Fewer than two metrics have values for two members or more: nothing to plot.</p>"
+        return _page(f"{cid} explorer", _nav(f"{cid} · {project_name}", [("sec-plot", "Two metrics")], back),
+                     f"<h1>{_esc(cid)}: explore the members</h1>" + _sec("sec-plot", "Two metrics", body))
+    body = ('<div id="ugc-explore"><div class="controls">'
+            '<label>across <select name="x" aria-label="the metric across"></select></label>'
+            '<label><input type="checkbox" name="logx"> log</label>'
+            '<label>up <select name="y" aria-label="the metric up"></select></label>'
+            '<label><input type="checkbox" name="logy"> log</label>'
+            '<label>colour by <select name="c" aria-label="colour the points by"></select></label></div>'
+            '<svg class="plot" viewBox="0 0 780 520" role="img" aria-label="scatter plot of two metrics, a point per member"></svg>'
+            '<div class="legend"></div><p class="rho small muted"></p></div>'
+            "<p class='small muted'>A point per member; hover for its id and values, click to open its page. The choice is in the address of the page, "
+            "so a view can be bookmarked or sent. What it is for: seeing what goes with what before reading a difference as biology. Depth against "
+            "almost anything, read length against phasing and assembly contiguity, a metric against itself coloured by instrument or run. The rank "
+            "correlation says how strongly two metrics go together in this cohort, not why. The first five groups of a colouring have a colour of "
+            "their own; a failing member is a ring when the colouring is the QC status.</p>"
+            "<noscript><p class='callout warn'>This page draws its chart with a script; the cohort summary shows the same members without one.</p></noscript>")
+    data_block = '<script type="application/json" id="ugc-data">' + json.dumps(data, separators=(",", ":")).replace("</", "<\\/") + "</script>"
+    nav = _nav(f"{cid} · {project_name}", [("sec-plot", "Two metrics")], back)
+    return _page(f"{cid} explorer", nav, f"<h1>{_esc(cid)}: explore the members</h1>" + _sec("sec-plot", "Two metrics", body, wide=True),
+                 before_script=data_block)
+
+
+def cohort_genes(members: dict[str, dict[str, object]]) -> dict[str, object]:
+    """The gene table of a cohort, from the members' own gene tables: per gene of the list, the members that have a
+    row, how many are covered, in one phase block, assembled on both haplotypes (of those with such a result), how
+    many have a structural variant in it or another copy number than 2, the median of the gene's depth over the
+    member's mean depth, and the members that are not covered (the first 30)."""
+    genes: dict[str, dict[str, object]] = {}
+    lists: set[str] = set()
+    for sid, m in members.items():
+        block: dict[str, object] = m.get("genes") or {}  # type: ignore[assignment]
+        if not block:
+            continue
+        lists.add(str(block.get("list") or ""))
+        mean = float(((m.get("coverage") or {}).get("mean") or 0) or 0)  # type: ignore[union-attr]
+        for r in gene_dicts(block):
+            g = genes.setdefault(str(r["gene"]), {"gene": r["gene"], "chrom": r["chrom"], "start": r["start"], "end": r["end"], "n": 0, "covered": 0,
+                                                  "phased_n": 0, "phased": 0, "asm_n": 0, "assembled": 0, "sv": 0, "cn": 0, "rel": [], "not_covered": []})
+            s = gene_state(r)
+            g["n"] += 1  # type: ignore[operator]
+            g["covered"] += 1 if s["covered"] else 0  # type: ignore[operator]
+            if s["covered"] is False:
+                g["not_covered"].append(sid)  # type: ignore[union-attr]
+            if s["phased"] is not None:
+                g["phased_n"] += 1  # type: ignore[operator]
+                g["phased"] += 1 if s["phased"] else 0  # type: ignore[operator]
+            if s["assembled"] is not None:
+                g["asm_n"] += 1  # type: ignore[operator]
+                g["assembled"] += 1 if s["assembled"] else 0  # type: ignore[operator]
+            g["sv"] += 1 if s["sv"] else 0  # type: ignore[operator]
+            g["cn"] += 1 if s["cn"] else 0  # type: ignore[operator]
+            if mean and isinstance(r.get("depth"), (int, float)):
+                g["rel"].append(float(r["depth"]) / mean)  # type: ignore[union-attr, arg-type]
+    rows = []
+    for g in genes.values():
+        rel: list[float] = g.pop("rel")  # type: ignore[assignment]
+        missing: list[str] = g["not_covered"]  # type: ignore[assignment]
+        rows.append({**g, "depth_rel_median": round(statistics.median(rel), 3) if rel else None, "n_not_covered": len(missing), "not_covered": missing[:30]})
+    return {"available": bool(rows), "lists": sorted(lists), "members": sum(1 for m in members.values() if m.get("genes")), "genes": rows}
+
+
+def _genes_html(block: dict[str, object], link) -> str:  # type: ignore[no-untyped-def]
+    """The cohort page's gene table: the genes not covered in every member first, then every gene folded."""
+    rows: list[dict[str, object]] = block.get("genes") or []  # type: ignore[assignment]
+    have_phase = any(r.get("phased_n") for r in rows)
+    have_asm = any(r.get("asm_n") for r in rows)
+
+    def share(k: object, n: object) -> str:
+        return f"{100 * sv.finite(k) / sv.finite(n):.1f}%" if sv.finite(n) else "–"
+
+    def line(r: dict[str, object]) -> list[object]:
+        missing: list[str] = r.get("not_covered") or []  # type: ignore[assignment]
+        n_missing = int(sv.finite(r.get("n_not_covered")))
+        # a gene most members lack is a property of the gene: the count says it; a few members are named
+        who = (f"{n_missing} of {sv.fmt(r['n'])} members" if n_missing > max(5, sv.finite(r["n"]) / 2) else
+               ", ".join(str(link(x)) for x in missing) + (f" and {n_missing - len(missing)} more" if n_missing > len(missing) else ""))
+        return ([r["gene"], f"{r['chrom']}:{sv.fmt(r['start'])}", sv.fmt(r["n"]), share(r["covered"], r["n"]), sv.fmt(r.get("depth_rel_median"), 2)]
+                + ([share(r["phased"], r["phased_n"])] if have_phase else []) + [sv.fmt(r["sv"]), sv.fmt(r["cn"])]
+                + ([share(r["assembled"], r["asm_n"])] if have_asm else []) + [Raw(who)])
+
+    head = (["gene", "position", "members", "covered", "depth over the member's mean (median)"] + (["in one phase block"] if have_phase else [])
+            + [f"with a structural variant of {sv.fmt_bp(sp.GENOME_LARGE_SV)} or more", "with a copy number other than expected"]
+            + (["assembled on both haplotypes"] if have_asm else []) + ["not covered in"])
+    ordered = sorted(rows, key=lambda r: (sv.finite(r["covered"]) / max(sv.finite(r["n"]), 1), str(r["gene"])))
+    poor = [r for r in ordered if sv.finite(r["covered"]) < sv.finite(r["n"])]
+    n_all = sum(1 for r in rows if sv.finite(r["covered"]) == sv.finite(r["n"]))
+    cards = [("genes in the list", sv.fmt(len(rows))), ("members with a gene table", sv.fmt(block.get("members"))),
+             ("genes covered in every member", sv.fmt(n_all)), ("genes not covered in some member", sv.fmt(len(poor)))]
+    return (f"<p class='small muted'>{_esc(GENES_NOTE)} The list: <code>{_esc(', '.join(block.get('lists') or []))}</code>. "  # type: ignore[arg-type]
+            f"A gene is covered in a member when {100 * GENE_COVERED_MIN:g}% of its 500 bp windows have {sp.GENE_MIN_DEPTH:g}x or more, in one phase block when "
+            f"one block spans {100 * GENE_PHASED_MIN:g}% of it, assembled when both haplotypes cover {100 * GENE_ASM_MIN:g}% of it.</p>"
+            + _cards(cards) + "<h3>Genes not covered in every member</h3>"
+            + (_table(head, [line(r) for r in poor[:60]]) + (f"<p class='small muted'>The {len(poor) - 60} others are in the full table.</p>" if len(poor) > 60 else "")
+               if poor else "<p>None.</p>")
+            + f"<details><summary>all {len(rows)} genes</summary>" + _table(head, [line(r) for r in ordered]) + "</details>"
+            + "<p class='small muted'>A gene that is poorly covered in many members is a property of the gene (its sequence, the capture of the library); "
+              "one that is poorly covered in a few is a property of those members: their pages have the gene's row.</p>")
+
+
+def _attention_html(present: list[dict[str, object]], link, cid: str) -> str:  # type: ignore[no-untyped-def]
+    """The cohort page's "Needs attention": every flag that fails or warns, the failures first, with what it means,
+    what to do about it (the words of guide chapter 13) and the members that carry it; and the ids of the members
+    that do not fail, to save."""
+    by_flag: dict[str, dict[str, list[str]]] = {}
+    for r in present:
+        levels: dict[str, str] = r.get("flag_levels") or {}  # type: ignore[assignment]
+        for code in r.get("flags", []):  # type: ignore[union-attr]
+            severity = levels.get(str(code), "warn")
+            if severity in ("warn", "fail"):
+                by_flag.setdefault(str(code), {}).setdefault(severity, []).append(str(r["id"]))
+    not_failing = [str(r["id"]) for r in present if r.get("qc_status") != "fail"]
+    keep = (f'<p class="small muted">{len(not_failing)} of {len(present)} members do not fail: '
+            f'<button type="button" class="dl" data-file="{_esc(cid)}.not-failing.txt" data-text="{_esc(chr(10).join(not_failing) + chr(10))}">save their ids</button> '
+            "(one a line; a member with a warning is among them). For a list that also keeps one of each undeclared related pair: "
+            f"<code>ugc-wgw summary --cohort {_esc(cid)} --pass-list FILE --pass-on all</code>.</p>") if present else ""
+    if not by_flag:
+        return "<p>Nothing: no member fails or warns.</p>" + keep
+    rows, status = [], []
+    order = sorted(by_flag.items(), key=lambda kv: (0 if "fail" in kv[1] else 1, -sum(len(v) for v in kv[1].values()), kv[0]))
+    for code, by_level in order:
+        for severity in ("fail", "warn"):
+            ids = by_level.get(severity)
+            if not ids:
+                continue
+            shown = ", ".join(str(link(x)) for x in ids[:40]) + (f" and {len(ids) - 40} more (type <code>{_esc(code)}</code> in the member finder)" if len(ids) > 40 else "")
+            rows.append([_status_badge(severity), Raw(f"<code>{_esc(code)}</code>"), len(ids), Raw(page_help.inline(page_help.flag_meaning(code))),
+                         Raw(page_help.inline(page_help.flag_action(code))), Raw(shown)])
+            status.append(severity)
+    return (_table(["severity", "flag", "members", "what it means", "what to do", "who"], rows, cls="", row_status=status)
+            + "<p class='small muted'>One row per flag, the failures first; a member with several flags is in several rows. The words are those of "
+              "the guide's chapter on QC flags, which also has the thresholds. To go through the members of a row one by one, type the flag in "
+              "the member finder on the left, open the first, and step with the keys j and k.</p>" + keep)
 
 
 def low_call_rate(values: dict[str, float]) -> dict[str, object]:
@@ -928,6 +1221,9 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
         kivvi = targeted.get("kivvi", {}) if isinstance(targeted.get("kivvi"), dict) else {}
         _note_levels(row, qc.get("flags", []))  # type: ignore[arg-type]
         row["karyotype"] = ((m.get("assembly") or {}).get("karyotype") or {}).get("karyotype") if isinstance(m.get("assembly"), dict) else None  # type: ignore[union-attr]
+        seq: dict[str, list[str]] = m.get("sequencing") or {}  # type: ignore[assignment]
+        row.update({"runs": list(seq.get("runs") or []), "run_date": (seq.get("dates") or [None])[0], "instrument": ", ".join(seq.get("instruments") or []),
+                    "movies": list(seq.get("movies") or []), "chemistry": ", ".join(seq.get("chemistry") or [])})
         row["kivvi_kiv2_cn"] = _num((kivvi.get("kiv2") or {}).get("allele_cn"))
         row["kivvi_d4z4_cn"] = _num((kivvi.get("d4z4") or {}).get("allele_cn"))
         para = targeted.get("paraphase", {}) if isinstance(targeted.get("paraphase"), dict) else {}
@@ -1285,6 +1581,8 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
             "members": rows, "missing_members": [r["id"] for r in rows if not r.get("present")],
             "distributions": distributions, "sex": sex, "identity": identity, "methylation": methylation, "tandem_repeats": tandem, "callsets": callsets,
             "targeted": targeted,
+            "genes": cohort_genes({sid: m for sid, m in members.items() if m}),
+            "batches": cohort_batches(present),
             "assembly": assembly,
             "versions": versions,
             "tools": {"groups": tool_groups, "mixed": len(tool_groups) > 1, "assemblers": asm_groups},
@@ -1676,6 +1974,8 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
         + (("<h3>Members without a summarised run</h3><p>" + ", ".join(_esc(x) for x in d.get("missing_members", [])) + "</p>") if d.get("missing_members") else "")  # type: ignore[union-attr]
         + (("<h3>Warnings</h3><ul class='plain small'>" + "".join(f"<li>{_esc(w)}</li>" for w in d.get("warnings", [])) + "</ul>") if d.get("warnings") else ""))  # type: ignore[union-attr]
 
+    add("sec-attention", "Needs attention", _attention_html(present, link, cid))
+
     member_rows = [[link(r["id"]), r.get("sex_sheet") or "–", r.get("sex_inferred") or "–", (f"{r.get('sex_used')} ({r.get('sex_source')})" if r.get("sex_used") else "–"),
                     _status_badge(str(r.get("qc_status", "pass"))),
                     ", ".join(r.get("flags", [])),  # type: ignore[arg-type]
@@ -1700,7 +2000,7 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
         if not g:
             continue
         groups.append({"label": label, "points": sorted(g["values"].items()), "outliers": g.get("outliers", []), "threshold": g.get("threshold"),  # type: ignore[union-attr]
-                       "beyond": g.get("beyond_threshold", []), "digits": digits, "unit": unit})
+                       "beyond": g.get("beyond_threshold", []), "digits": digits, "unit": unit, "key": key, "help": page_help.METRIC_HELP.get(key, "")})
         own: dict[str, object] = g.get("outlier_reference") or {}  # type: ignore[assignment]
         for sid in g.get("outliers", []):  # type: ignore[union-attr]
             outlier_rows.append([link(sid), label, sv.fmt(g["values"].get(sid), digits, unit),  # type: ignore[union-attr]
@@ -1719,13 +2019,25 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
               "the box the interquartile range, the orange line the median, the small bars under the axis the members per bin; "
               "only the outliers (beyond median ± 3 MAD) and the threshold failures are drawn, as red rings (hover for the id); "
               "a dashed line marks a QC threshold. Every member's value is in the digest JSON." + by_sex_note)
+    member_ids = [str(r["id"]) for r in present]
+    pick = ('<div><label class="small muted" for="ugc-pick">Mark a member in every chart and table: </label>'
+            '<input class="pick" id="ugc-pick" type="search" list="ugc-members" placeholder="a member\'s id" aria-label="mark a member in every chart and table">'
+            '<datalist id="ugc-members">' + "".join(f'<option value="{_esc(m)}"></option>' for m in member_ids) + "</datalist> "
+            "<span class='small muted'>or click a point; click it again to clear.</span></div>")
+    metric_help = [[g["label"], Raw(page_help.inline(str(g["help"])))] for g in groups if g.get("help")]
     add("sec-distributions", "Distributions across members",
-        f"<p class='small muted'>{legend}</p>"
-        + sv.strip_or_band(groups, width=700)
+        f"<p class='small muted'>{legend}</p>" + pick
+        + sv.strip_or_band(groups, width=700, order=member_ids)
+        + ("<details><summary>What these metrics are</summary>" + _table(["metric", "what it measures, and what moves it"], metric_help, cls="") + "</details>"
+           if metric_help else "")
         + "<h3>Outliers and threshold failures</h3>"
         + (big_table(["sample", "metric", "value", "reference"], outlier_rows, what=f"{len(outlier_rows)} outliers and threshold failures", open_below=60)
            if outlier_rows else "<p class='muted'>None.</p>"),
         wide=True, notes=[("note", f"{n_outliers} outlier{'s' if n_outliers != 1 else ''}")] if n_outliers else None)
+
+    batches: dict[str, object] = d.get("batches") or {}  # type: ignore[assignment]
+    if batches.get("available"):
+        add("sec-batches", "Sequencing batches", _batches_html(batches, present, dist, link))
 
     sheet_counts: dict[str, int] = sex.get("sheet", {})  # type: ignore[assignment]
     inf_counts: dict[str, int] = sex.get("inferred", {})  # type: ignore[assignment]
@@ -1925,6 +2237,10 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
             tbody += "<p class='muted'>No member has a fingerprint fraction (mitorsaw reports none when no heteroplasmic site is seen).</p>"
         add("sec-targeted", "Targeted callers", tbody)
 
+    cgenes: dict[str, object] = d.get("genes") or {}  # type: ignore[assignment]
+    if cgenes.get("available"):
+        add("sec-genes", "Medically relevant genes", _genes_html(cgenes, link), wide=True)
+
     cp = callsets.get("cohort_pangenome", {})
     if cp or d.get("mode") == "assembly":
         pbody = ""
@@ -2110,5 +2426,8 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
     marks = {sec: ("fail" if "fail" in worst.values() else "warn", len(worst),
                    ", ".join(f"{n} {code}" for code, n in sorted(sec_codes.get(sec, {}).items())))
              for sec, worst in sec_worst.items() if worst}
-    nav = _nav(f"{cid} · {project_name}", sections, member_nav(present), marks)
-    return _page(f"{cid} cohort summary", nav, f"<h1>{_esc(cid)} cohort summary</h1>" + "".join(parts))
+    explore = (f'<div class="sub">more</div><a href="{_esc(cid)}.explore.html" title="any two metrics against each other, coloured by a grouping">'
+               "Explore: two metrics</a>") if len(present) >= 2 else ""
+    nav = _nav(f"{cid} · {project_name}", sections, explore + member_nav(present), marks)
+    ids_block = '<script type="application/json" id="ugc-ids">' + json.dumps(member_ids, separators=(",", ":")).replace("</", "<\\/") + "</script>"
+    return _page(f"{cid} cohort summary", nav, f"<h1>{_esc(cid)} cohort summary</h1>" + "".join(parts), before_script=ids_block)

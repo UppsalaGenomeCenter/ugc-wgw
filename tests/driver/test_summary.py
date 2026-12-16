@@ -932,7 +932,8 @@ class IdentityEndToEnd(unittest.TestCase):
 
 
 DIGEST_KEYS = {"schema", "generated_at", "mode", "sample", "runs", "warnings", "stats", "reads", "coverage", "small_variants", "sv",
-               "phasing", "tandem_repeats", "methylation", "targeted", "identity", "messages", "files", "assembly", "provenance", "qc"}
+               "phasing", "tandem_repeats", "methylation", "targeted", "identity", "messages", "files", "assembly", "provenance", "qc",
+               "sequencing"}
 
 
 class SummaryEndToEnd(unittest.TestCase):
@@ -1254,7 +1255,7 @@ class SummaryEndToEnd(unittest.TestCase):
         # the design: the members' flags (S1 sex_mismatch and tool_status, S2 tool_status: warnings) mark their sections in
         # the side list and under the section names; the member table's rows carry the status; the wide sections are marked
         self.assertEqual({r["id"]: r["flag_levels"] for r in cd["members"]}["S1"], {"messages": "info", "sex_mismatch": "warn", "tool_status": "warn"})
-        for needle in ('<a href="#sec-sex" data-status="warn" title="1 sex_mismatch">Sex consistency<span class="n">1</span></a>',
+        for needle in ('data-status="warn" title="1 sex_mismatch">Sex consistency<span class="n">1</span></a>',
                        '<a href="#sec-targeted" data-status="warn" title="2 tool_status">Targeted callers<span class="n">2</span></a>',
                        'data-status="warn" title="2 warn">Members<span class="n">2</span></a>',
                        '<section id="sec-members" class="wide"><header class="sec-head"><h2>Members</h2><p class="sec-flags"><span class="warn">2 warn</span></p>',
@@ -1262,7 +1263,29 @@ class SummaryEndToEnd(unittest.TestCase):
                        '<th class="num">depth</th>', 'class="theme-switch"'):
             self.assertIn(needle, text, needle)
         self.assertNotIn('<a href="#sec-overview" data-status', text)
+        # what needs attention: a row per flag with the guide's words, the members, and the ids that do not fail to save
+        for needle in ('id="sec-attention"', "<td><code>sex_mismatch</code></td><td class=\"num\">1</td><td>The sex sources disagree;",
+                       'data-file="C1.not-failing.txt" data-text="S1\nS2\n"', "<td><code>tool_status</code></td><td class=\"num\">2</td>",
+                       # one member marked in every chart and table: the box, the ids, the point's member
+                       'class="pick"', '<script type="application/json" id="ugc-ids">["S1","S2"]</script>', '<option value="S1"></option>',
+                       'data-m="S1"', '<g class="row" data-lo=', "What these metrics are", "sel-mark"):
+            self.assertIn(needle, text, needle)
+        # the member list beside the pages, for stepping through the members a filter keeps
+        self.assertEqual((self.out_dir / "C1.summary.members.js").read_text(),
+                         'window.UGC_MEMBERS={"cohort":"C1","rows":[["S1","warn","messages sex_mismatch tool_status"],["S2","warn","messages tool_status"]]};\n')
+        # the explorer page beside it, and the link to it
+        self.assertIn('<a href="C1.explore.html"', text)
+        explore = self.check_html(self.out_dir / "C1.explore.html")
+        for needle in ('id="ugc-explore"', '"ids":["S1","S2"]', '"key":"depth_mean"', 'href="C1.summary.html"'):
+            self.assertIn(needle, explore, needle)
         s1 = (self.out_dir / "S1.summary.html").read_text()
+        # the sample among its cohort, its place in it, what to do about a flag
+        for needle in ('id="sec-context"', "Among cohort C1", 'href="C1.summary.html?m=S1#sec-distributions"', '<path class="me',
+                       '<div class="pager" data-me="S1"><a rel="prev" hidden></a><span class="pos">1 of 2</span>'
+                       '<a rel="next" href="S2.summary.html" title="next member of C1 (key j)">S2 ›</a></div>',
+                       '<script src="C1.summary.members.js"></script>', "<th>what to do</th>",
+                       "A sample swap or a sheet error until shown otherwise: check the identity section of the cohort page."):
+            self.assertIn(needle, s1, needle)
         for needle in ('<a href="#sec-coverage" data-status="warn" title="sex_mismatch">Coverage<span class="n">1</span></a>',
                        '<a href="#sec-targeted" data-status="warn" title="tool_status">Targeted callers<span class="n">1</span></a>',
                        '<section id="sec-overview"><header class="sec-head"><h2>Overview</h2><p class="sec-flags"><span class="warn">2 warn</span></p>'):
@@ -1791,7 +1814,7 @@ class TandemRepeatEndToEnd(unittest.TestCase):
         code, out, err = run_cli(["--project", self.proj, "summary", "--cohort", "C1"])
         self.assertEqual(code, 0, err)
         d1 = json.loads((self.out_dir / "S1.summary.json").read_text())
-        self.assertEqual(d1["schema"], 5)                                # the stage adds nothing to a per-sample digest
+        self.assertEqual(d1["schema"], summary.DIGEST_SCHEMA)                             # the stage adds nothing to a per-sample digest
         cd = json.loads((self.out_dir / "C1.summary.json").read_text())
         trd = cd["tandem_repeats"]
         self.assertTrue(trd["available"])

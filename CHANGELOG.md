@@ -5,6 +5,50 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.2.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; images as 1.1.0. One small
+reference file is new (a gene list for the pages).
+
+**The summary pages become something to work with.** No workflow
+changes and every task replays; make the pages again with `ugc-wgw
+summary` (each sample's digest is rebuilt once, about as long as
+before).
+
+- **A sample among its cohort**: every metric of the cohort's
+  distributions with the sample on the cohort's spread and its
+  percentile.
+- **The genome in one picture** per sample: depth, copy number, phase
+  blocks, runs of homozygosity, large structural variants and the
+  reliably assembled share, chromosome by chromosome on one axis.
+- **A gene table**: for each gene of a list (default: GIAB's 273
+  challenging medically relevant genes; `genes_bed` in `config.json`
+  for your own), depth, phasing, copy number, structural variants and
+  assembly in the sample, and the share of members covered in the
+  cohort. A research aid: it raises no flag.
+- **Needs attention** on the cohort page: each flag with what it means,
+  what to do and who carries it; the members' ids to save.
+- **Sequencing batches**: the members by sequencing run, read from the
+  BAMs' read groups; metrics against the run date; a run apart from
+  the others is marked.
+- **An explorer page** (`<cohort>.explore.html`): any two metrics
+  against each other, coloured by a grouping.
+- Mark a member (or a run's members) in every chart; step through the
+  members of a filter with the keys `j` and `k`; save any table as
+  TSV; explanations of every flag and metric on the page.
+
+Guide chapter 14 describes all of it.
+
+### Details
+
+The gene list is the reference entry `ugc-wgw-genes` 0.1.0
+(`references/medical_genes.cmrg-1.00.GRCh38.bed`, GIAB's CMRG v1.00
+gene coordinates unchanged; a work of NIST), installed with the
+references and named in the reference map as `medical_genes_bed`. No
+task reads it. The per-sample digest is at schema 6; a sample page is
+about three times its former size.
+
 ## 1.1.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

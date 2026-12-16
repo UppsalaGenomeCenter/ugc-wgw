@@ -12,6 +12,8 @@
 # and the nanomix cell-type atlas (methbat_atlas_tsv), all shipped.
 # From ugc-wgw-tr (cohort_tr): the named disease loci with STRchive's thresholds (tr_disease_loci_tsv) and the ordinary
 # catalog loci overlapping them (tr_named_overlaps_tsv), both shipped.
+# From ugc-wgw-genes (the summary pages' gene table; read by the driver, by no task): GIAB's challenging medically
+# relevant genes (medical_genes_bed), shipped.
 name	GRCh38_GIABv3
 fasta	<local_path_prefix>/hifi-wdl-resources-v4.0.0-GRCh38_GIABv3/GRCh38_GIABv3/human_GRCh38_GIABv3_no_alt_analysis_set_maskedGRC_decoys_MAP2K3_KMT2C_KCNJ18.fasta
 fasta_index	<local_path_prefix>/hifi-wdl-resources-v4.0.0-GRCh38_GIABv3/GRCh38_GIABv3/human_GRCh38_GIABv3_no_alt_analysis_set_maskedGRC_decoys_MAP2K3_KMT2C_KCNJ18.fasta.fai
@@ -38,3 +40,4 @@ methbat_map	<local_path_prefix>/ugc-wgw-methyl-0.1.0/methbat_map.GRCh38_GIABv3.t
 methbat_atlas_tsv	<local_path_prefix>/ugc-wgw-methyl-0.1.0/nanomix_39Bisulfite.methbat.tsv
 tr_disease_loci_tsv	<local_path_prefix>/ugc-wgw-tr-0.2.0/tr_disease_loci.strchive-2.4.4.tsv
 tr_named_overlaps_tsv	<local_path_prefix>/ugc-wgw-tr-0.2.0/tr_named_overlaps.tsv
+medical_genes_bed	<local_path_prefix>/ugc-wgw-genes-0.1.0/medical_genes.cmrg-1.00.GRCh38.bed

@@ -115,8 +115,14 @@ svg.chart{max-width:100%;height:auto;font-family:var(--font)}
 .theme-switch button svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6}
 .theme-switch button:hover{color:var(--fg)}
 .theme-switch button[aria-pressed=true]{color:var(--fg);background:var(--panel);box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.08)}
+button.dl{display:inline-block;margin:0 6px 8px 0;padding:1px 9px;font:inherit;font-size:11px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:5px;cursor:pointer}
+button.dl:hover{color:var(--fg);border-color:var(--muted)}
+button.mark{margin:0 4px 0 0}button.mark.sel{color:var(--accent);border-color:var(--accent);font-weight:700}
+tr.sel td{background:var(--hover)}
+tr.sel td:first-child{box-shadow:inset 4px 0 var(--accent)}
+input.pick{margin:4px 0 8px;padding:6px 12px;width:240px;max-width:100%;font:inherit;font-size:12px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-@media print{.theme-switch{display:none}}
+@media print{.theme-switch,button.dl,input.pick,input.filter{display:none}}
 """
 
 # In <head>, before the page draws: the theme the reader chose (a link from another page carries it as ?theme=, since
@@ -135,6 +141,17 @@ THEME_SWITCH = (
 
 JS = r"""
 (function(){
+/* ---- what the scripts of a page share: the page's query parameters (a choice lives in the address, so a link
+   or a reload keeps it) and what a link to another page of the report carries (ugc.carry: the theme, the
+   members' filter) ---- */
+var ugc=window.ugc={carry:{},
+  param:function(k){var m=location.search.match(new RegExp('[?&]'+k+'=([^&#]*)'));return m?decodeURIComponent(m[1].replace(/\+/g,' ')):null;},
+  href:function(h,set){var i=h.indexOf('#'),frag=i<0?'':h.slice(i),rest=i<0?h:h.slice(0,i),j=rest.indexOf('?'),
+    q=new URLSearchParams(j<0?'':rest.slice(j+1));
+    for(var k in set){if(set[k]===null||set[k]===undefined||set[k]==='')q.delete(k);else q.set(k,set[k]);}
+    var s=q.toString();return (j<0?rest:rest.slice(0,j))+(s?'?'+s:'')+frag;},
+  setParam:function(k,v){var o={};o[k]=v;try{history.replaceState(null,'',ugc.href(location.pathname.split('/').pop()+location.search+location.hash,o));}catch(e){}}};
+
 /* ---- theme: Auto leaves the choice to the stylesheet (the system setting); Light and Dark are kept in this
    browser and handed to the next page of the report in its link ---- */
 var K='ugc-wgw-theme',root=document.documentElement,cur=root.getAttribute('data-theme');
@@ -142,15 +159,14 @@ if(cur!=='light'&&cur!=='dark')cur='auto';
 function show(){document.querySelectorAll('.theme-switch button').forEach(function(b){b.setAttribute('aria-pressed',String(b.value===cur));});}
 function setTheme(p){cur=p;if(p==='auto')root.removeAttribute('data-theme');else root.setAttribute('data-theme',p);
   try{if(p==='auto')localStorage.removeItem(K);else localStorage.setItem(K,p);}catch(e){}
-  try{history.replaceState(null,'',location.pathname+(p==='auto'?'':'?theme='+p)+location.hash);}catch(e){}
-  show();}
+  ugc.setParam('theme',p==='auto'?null:p);show();}
 document.querySelectorAll('.theme-switch button').forEach(function(b){b.addEventListener('click',function(){setTheme(b.value);});});
 if(cur!=='auto'){try{localStorage.setItem(K,cur);}catch(e){}}
 show();
 document.addEventListener('click',function(e){var a=e.target.closest?e.target.closest('a[href]'):null;if(!a)return;
   var h=a.getAttribute('href');if(/^(#|[a-z][a-z0-9+.-]*:|\/\/)/i.test(h)||!/\.html(\?|#|$)/.test(h))return;
-  var i=h.indexOf('#'),frag=i<0?'':h.slice(i),path=(i<0?h:h.slice(0,i)).replace(/\?theme=(light|dark)$/,'');
-  a.setAttribute('href',path+(cur==='auto'?'':'?theme='+cur)+frag);});
+  var set={theme:cur==='auto'?null:cur};for(var k in ugc.carry)set[k]=ugc.carry[k];
+  a.setAttribute('href',ugc.href(h,set));});
 
 /* ---- sortable tables. A cell's sort key: its data-v when the generator gave one; else a number when the whole cell
    is one ("3,971,501", "2.0 Mb", "648 kb", "99.93%", "31.4x", "6,274,552 (99.93%)") or a duration ("17m 27s",
@@ -177,5 +193,18 @@ document.querySelectorAll('table.sortable th').forEach(function(th){th.tabIndex=
 document.querySelectorAll('input.filter').forEach(function(inp){var t=inp.parentNode.querySelector('table');if(!t)return;
   inp.addEventListener('input',function(){var q=inp.value.toLowerCase();Array.from(t.tBodies[0].rows).forEach(function(r){
     r.hidden=q!==''&&r.textContent.toLowerCase().indexOf(q)<0;});});});
+
+/* ---- downloads: every sortable table of three rows or more as tab-separated text (the rows shown, in the order
+   shown), and the lists the page offers (button.dl with data-text) ---- */
+function download(name,text){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=name;
+  document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},0);}
+var base=(location.pathname.split('/').pop()||'page').replace(/(\.summary)?\.html$/,'');
+document.querySelectorAll('table.sortable').forEach(function(t,n){if(!t.tHead||t.tBodies[0].rows.length<3)return;
+  var w=t.closest('.wrap')||t,sec=t.closest('section[id]'),b=document.createElement('button');
+  b.type='button';b.className='dl';b.textContent='TSV';b.title='Save this table as tab-separated text (the rows shown, in the order shown)';
+  b.addEventListener('click',function(){var rows=[Array.from(t.tHead.rows[0].cells)].concat(Array.from(t.tBodies[0].rows).filter(function(r){return !r.hidden;}).map(function(r){return Array.from(r.cells);}));
+    download(base+'.'+(sec?sec.id.replace(/^sec-/,''):'table')+'.'+(n+1)+'.tsv',rows.map(function(r){return r.map(function(c){return c.textContent.replace(/\s+/g,' ').trim();}).join('\t');}).join('\n')+'\n');});
+  w.parentNode.insertBefore(b,w.nextSibling);});
+document.querySelectorAll('button.dl[data-text]').forEach(function(b){b.addEventListener('click',function(){download(b.dataset.file||(base+'.txt'),b.dataset.text);});});
 })();
 """

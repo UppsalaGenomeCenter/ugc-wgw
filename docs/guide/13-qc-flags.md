@@ -46,12 +46,12 @@ sample has all its results, and nothing downstream is blocked by a flag
 | Flag | Severity | Raised when | Threshold (default) | What to do |
 |---|---|---|---|---|
 | `asm_flagger_err` | fail | Flagger marks too much of the assembly as erroneous, duplicated or collapsed. | `asm_flagger_err_pct_max` (5) | Do not put the sample into a pangenome cohort. |
-| `asm_hap_length` | fail | A haplotype's total length is outside the expected range. | `asm_hap_length_min`, `asm_hap_length_max` (2.7 and 3.2 Gb) | The same. |
+| `asm_hap_length` | fail | A haplotype's total length is outside the expected range. | `asm_hap_length_min`, `asm_hap_length_max` (2.7 and 3.2 Gb) | Do not put the sample into a pangenome cohort. |
 | `asm_switch_error` | fail | A trio-binned haplotype's switch-error rate is too high. | `asm_switch_error_max` (0.05) | Check that the parents are the right samples. |
 | `asm_reliable_fraction` | fail | Too little of the reference is reliably assembled. | `asm_reliable_fraction_min` (0.80) | Coverage is the usual cause. |
 | `asm_het_loss` | fail | Too many of the sample's read-based heterozygous sites are homozygous or missing in the assembly: collapsed haplotypes. | `asm_het_loss_max` (0.10) | Do not use the assembly's genotypes. |
 | `asm_concordance_low` | fail | The assembly disagrees with the sample's own read-based SNVs; a swap scores 0.5 to 0.7. | `asm_genotype_concordance_min` (0.98) | Treat as a sample swap between the assembly and the reads. |
-| `asm_karyotype_mismatch` | warn | The sheet's sex and the assembly's karyotype disagree. | none | As `sex_mismatch`. |
+| `asm_karyotype_mismatch` | warn | The sheet's sex and the assembly's karyotype disagree. | none | A sample swap or a sheet error until shown otherwise, as `sex_mismatch`: check the identity section of the cohort page. |
 | `asm_karyotype_unknown` | warn | Too little non-PAR chrX assembled to tell: the sample joins no sex stratum of the pangenome frequencies. | none | Nothing, unless strata matter. |
 
 The assembly `fail` flags are what `summary --pass-list --pass-on assembly`

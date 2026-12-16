@@ -470,7 +470,8 @@ Each sample's numbers are also written as `<sample>.summary.json`, a digest
 the cohort page reads instead of the sample's files, so a cohort of a
 thousand samples renders from a thousand small JSON files. A digest is
 reused while the runs it came from are unchanged and its schema is current
-(0.15.0 moved to schema 4 for the collapsed chrM counts and the
+(1.2.0 moved to schema 6 for the genome picture and the gene table;
+0.15.0 moved to schema 4 for the collapsed chrM counts and the
 haplogroups in the mitorsaw block; 0.14.0 to schema 3: every digest
 rebuilds once after each) and rebuilt otherwise
 (`--force` rebuilds all). Building one costs

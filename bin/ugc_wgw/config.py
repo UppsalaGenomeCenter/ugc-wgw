@@ -71,6 +71,7 @@ class Config:
     summary_thresholds: dict[str, float] = field(default_factory=dict)   # ugc-wgw summary QC thresholds (docs/guide/07-results.md)
     input_thresholds: dict[str, float] = field(default_factory=dict)     # input BAM check floors (samples.INPUT_THRESHOLDS)
     project_url: str = ""                                                # link printed in the analysis summaries
+    genes_bed: str = ""                                                  # a gene list (BED: chrom, start, end, name) for the pages' gene table; default: the reference map's medical_genes_bed
     deepvariant: str = "cpu"        # cpu | gpu (DeepVariant call_variants on 1 GPU) | parabricks (pbrun deepvariant) | pbdv | pbdv-cpu
     aligner: str = "pbmm2"          # pbmm2 | pbalign (pblab, preview; pbweave in an older config.json is read as pbalign)
     assembler: str = "hifiasm"      # hifiasm | pbhifiasm (pblab, preview; no trio binning)
@@ -148,6 +149,7 @@ class Config:
             "summary_thresholds": self.summary_thresholds,
             "input_thresholds": self.input_thresholds,
             "project_url": self.project_url,
+            "genes_bed": self.genes_bed,
             "deepvariant": self.deepvariant,
             "aligner": self.aligner,
             "assembler": self.assembler,
@@ -205,6 +207,7 @@ class Config:
             summary_thresholds=dict(doc.get("summary_thresholds", {}) or {}),  # type: ignore[arg-type]
             input_thresholds=dict(doc.get("input_thresholds", {}) or {}),  # type: ignore[arg-type]
             project_url=str(doc.get("project_url") or ""),
+            genes_bed=str(doc.get("genes_bed") or ""),
             deepvariant=check_deepvariant(str(doc.get("deepvariant") or "cpu")),
             aligner=check_aligner(str(doc.get("aligner") or "pbmm2")),
             assembler=check_assembler(str(doc.get("assembler") or "hifiasm")),

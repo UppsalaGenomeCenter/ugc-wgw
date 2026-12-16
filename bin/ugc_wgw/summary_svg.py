@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import html
 import math
-from typing import Callable
+from typing import Callable, Iterable
 
 SERIES = ["m1", "m2", "m3", "m4", "m5", "m6"]
 
@@ -164,10 +164,29 @@ def _label_room(groups: list[dict[str, object]], label_w: int) -> int:
     return max(label_w, int(max(len(str(g.get("label") or "")) for g in groups) * 5.6) + 14)
 
 
-def band(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 170, row_h: int = 38, nbins: int = 60) -> str:
+def _label(g: dict[str, object], x: float, y: float) -> str:
+    """A row's label, right-aligned at x; with the group's `help` as its tooltip."""
+    tip = f"<title>{esc(g['help'])}</title>" if g.get("help") else ""
+    return f'<text x="{x}" y="{y:.1f}" text-anchor="end">{esc(g["label"])}{tip}</text>'
+
+
+def _row_open(g: dict[str, object], lo: float, hi: float, x0: float, plot_w: float, yc: float, order: list[str] | None = None) -> str:
+    """The opening tag of a row's group: its scale (value lo..hi over plot_w pixels from x0, at height yc), which
+    is what the page script needs to mark one member in the row; with `order`, also every member's value in that
+    order (`data-v`, empty where a member has none), for a row that does not draw every member."""
+    values = ""
+    if order is not None:
+        have = {str(k): v for k, v in g["points"] if v is not None}  # type: ignore[union-attr]
+        values = ' data-v="' + ",".join(f"{finite(have[m]):.6g}" if m in have else "" for m in order) + '"'
+    return f'<g class="row" data-lo="{lo:.6g}" data-hi="{hi:.6g}" data-x0="{x0:.1f}" data-w="{plot_w:.1f}" data-yc="{yc:.1f}"{values}>'
+
+
+def band(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 170, row_h: int = 38, nbins: int = 60,
+         order: list[str] | None = None) -> str:
     """strip() for large cohorts: one row per metric with the 5-95 % whisker, the interquartile box, the median
     line, a density of all members in `nbins` bins under the axis, and only the outliers and threshold failures
-    as points (hover for the id). Same `groups` as strip(); the full values stay in the digest."""
+    as points (hover for the id). Same `groups` as strip(); the full values stay in the digest. With `order` (the
+    members' ids), each row also carries every member's value, so that the page can mark a chosen member."""
     groups = [g for g in groups if g.get("points")]
     if not groups:
         return "<p class='muted'>No data.</p>"
@@ -197,8 +216,8 @@ def band(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 17
         n = len(vals)
         q = lambda f: vals[min(n - 1, int(f * n))]  # noqa: E731
         p5, q1, med, q3, p95 = q(0.05), q(0.25), q(0.5), q(0.75), q(0.95)
-        parts.append(f'<text x="{label_w - 6}" y="{yc + 4:.1f}" text-anchor="end">{esc(g["label"])}</text>'
-                     f'<line class="axis" x1="{label_w}" y1="{yc:.1f}" x2="{label_w + plot_w}" y2="{yc:.1f}"/>'
+        parts.append(_row_open(g, lo, hi, label_w, plot_w, yc, order) + _label(g, label_w - 6, yc + 4)
+                     + f'<line class="axis" x1="{label_w}" y1="{yc:.1f}" x2="{label_w + plot_w}" y2="{yc:.1f}"/>'
                      f'<line class="axis" x1="{sx(p5):.1f}" y1="{yc:.1f}" x2="{sx(p95):.1f}" y2="{yc:.1f}" stroke-width="2">'
                      f'<title>5-95 % {esc(fmt(p5, digits, unit))} – {esc(fmt(p95, digits, unit))}</title></line>'
                      f'<rect class="iqr" x="{sx(q1):.1f}" y="{yc - 7:.1f}" width="{max(sx(q3) - sx(q1), 1):.1f}" height="14">'
@@ -225,8 +244,9 @@ def band(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 17
         flagged = set(str(x) for x in (g.get("outliers") or [])) | set(str(x) for x in (g.get("beyond") or []))  # type: ignore[union-attr]
         for key, v in pts:
             if key in flagged:
-                parts.append(f'<circle class="bad" cx="{sx(v):.1f}" cy="{yc + _jitter(key, 10):.1f}" r="3">'
+                parts.append(f'<circle class="bad" data-m="{esc(key)}" cx="{sx(v):.1f}" cy="{yc + _jitter(key, 10):.1f}" r="3">'
                              f'<title>{esc(key)}: {esc(fmt(v, digits, unit))}</title></circle>')
+        parts.append("</g>")
     return _svg(label_w + width, len(groups) * row_h + 4, "".join(parts))
 
 
@@ -236,6 +256,7 @@ def strip_or_band(groups: list[dict[str, object]], **kw: object) -> str:
     if n >= BAND_FROM:
         kw.pop("row_h", None)
         return band(groups, **kw)  # type: ignore[arg-type]
+    kw.pop("order", None)
     return strip(groups, **kw)  # type: ignore[arg-type]
 
 
@@ -389,6 +410,103 @@ def track(rows: list[dict[str, object]], *, width: int = 900, row_h: int = 24, l
     return _svg(width, len(rows) * row_h + 4, "".join(parts))
 
 
+SV_CLASS = {"DEL": "m4", "DUP": "m3", "INV": "m5", "INS": "m2"}
+
+
+def _runs(bins: list[object], levels: int = 4) -> list[tuple[int, int, float]]:
+    """Consecutive bins of the same level (their value rounded to 1/levels) as (first bin, bins, level): a lane of
+    thousands of bins drawn as a few rectangles."""
+    out: list[tuple[int, int, float]] = []
+    for i, v in enumerate(bins):
+        level = round(finite(v) * levels) / levels if v is not None else 0.0
+        if out and out[-1][2] == level and out[-1][0] + out[-1][1] == i:
+            out[-1] = (out[-1][0], out[-1][1] + 1, level)
+        else:
+            out.append((i, 1, level))
+    return out
+
+
+def karyogram(rows: list[dict[str, object]], *, width: int = 940, label_w: int = 48, baseline: float | None = None,
+              steps_max: float = 4.0, lanes: tuple[str, ...] = ("phase", "roh", "sv", "asm")) -> str:
+    """The genome in one picture, a row per chromosome on a common scale: depth per bin as an area with the mean
+    depth dashed and sawfish's copy number as steps (0..steps_max), and under it thin lanes on the same axis for
+    the long phase blocks (alternating tones, a gap where phasing breaks), the long runs of homozygosity, the
+    large structural variants (a mark per variant, coloured by type) and the share of each bin the assembly covers
+    reliably. rows: {chrom, len, bins, bin_bp, steps?, phase?, roh?, sv?, asm?}; a lane is drawn when any row has it."""
+    rows = [r for r in rows if r.get("len")]
+    if not rows:
+        return "<p class='muted'>No data.</p>"
+    lanes = tuple(k for k in lanes if any(r.get(k) is not None for r in rows))
+    plot_w = width - label_w - 8
+    max_len = max(finite(r["len"]) for r in rows) or 1.0
+    values = [finite(v) for r in rows for v in (r.get("bins") or []) if v is not None]  # type: ignore[union-attr]
+    # the depth lane's top: a little over twice the mean, so that the mean sits near the middle and one or three
+    # copies show; a pile-up far above it is cut at the top
+    top = (baseline * 2.2 if baseline else (max(values) if values else 1.0)) or 1.0
+    depth_h, lane_h, gap = 20, 4, 2
+    row_h = depth_h + len(lanes) * (lane_h + gap) + 10
+    parts = []
+    for i, r in enumerate(rows):
+        y0 = i * row_h + 2
+        y_base = y0 + depth_h
+        length = finite(r["len"])
+        chrom = esc(r["chrom"])
+
+        def sx(bp: object) -> float:
+            return label_w + min(finite(bp), length) / max_len * plot_w
+
+        w = length / max_len * plot_w
+        parts.append(f'<text x="{label_w - 6}" y="{y_base - 4}" text-anchor="end">{chrom}</text>'
+                     f'<rect class="lane" x="{label_w}" y="{y0}" width="{w:.1f}" height="{depth_h}"/>')
+        bins = r.get("bins") or []
+        bin_bp = finite(r.get("bin_bp")) or (length / max(len(bins), 1))  # type: ignore[arg-type]
+        pts = [(sx(j * bin_bp), y_base - min(finite(v) / top, 1.0) * depth_h) for j, v in enumerate(bins) if v is not None]  # type: ignore[arg-type]
+        if pts:
+            d = f"M{pts[0][0]:.1f},{y_base:.1f} " + " ".join(f"L{x:.1f},{y:.1f}" for x, y in pts) + f" L{pts[-1][0]:.1f},{y_base:.1f} Z"
+            parts.append(f'<path class="m1" fill-opacity="0.6" d="{d}"><title>{chrom}: mean depth per bin (the lane\'s top is {esc(fmt(top, 1))}x)</title></path>')
+        if baseline:
+            yb = y_base - min(baseline / top, 1.0) * depth_h
+            parts.append(f'<line class="base" x1="{label_w}" y1="{yb:.1f}" x2="{label_w + w:.1f}" y2="{yb:.1f}" stroke-dasharray="3,3"/>')
+        steps = r.get("steps") or []
+        if steps:
+            seg = " ".join(f"M{sx(s):.1f},{y_base - min(finite(v) / steps_max, 1.0) * depth_h:.1f} L{sx(e):.1f},{y_base - min(finite(v) / steps_max, 1.0) * depth_h:.1f}"
+                           for s, e, v in steps)  # type: ignore[misc]
+            parts.append(f'<path class="ln3" d="{seg}"><title>{chrom}: copy number (0–{steps_max:g})</title></path>')
+        for k, lane in enumerate(lanes):
+            ly = y_base + gap + k * (lane_h + gap)
+            parts.append(f'<rect class="lane" x="{label_w}" y="{ly}" width="{w:.1f}" height="{lane_h}"/>')
+            data = r.get(lane)
+            if not data:
+                continue
+            if lane == "phase":
+                # thousands of blocks in a genome: two paths a chromosome (the tones in turn), not a rectangle each
+                tones: tuple[list[str], list[str]] = ([], [])
+                for n, (s, e) in enumerate(data):  # type: ignore[arg-type, misc]
+                    tones[n % 2].append(f"M{sx(s):.1f},{ly}h{max(sx(e) - sx(s), 0.6):.1f}v{lane_h}h-{max(sx(e) - sx(s), 0.6):.1f}z")
+                for tone, opacity in zip(tones, (0.55, 0.9)):
+                    if tone:
+                        parts.append(f'<path class="m5" fill-opacity="{opacity}" d="{"".join(tone)}"><title>{chrom}: {len(data)} phase blocks of '  # type: ignore[arg-type]
+                                     f'{esc(fmt_bp(min(finite(e) - finite(s) for s, e in data)))} to {esc(fmt_bp(max(finite(e) - finite(s) for s, e in data)))}</title></path>')  # type: ignore[union-attr, misc]
+            elif lane == "roh":
+                for s, e in data:  # type: ignore[misc, union-attr]
+                    parts.append(f'<rect class="m2" x="{sx(s):.1f}" y="{ly}" width="{max(sx(e) - sx(s), 0.8):.1f}" height="{lane_h}">'
+                                 f'<title>{chrom}: run of homozygosity {esc(fmt_bp(s))} – {esc(fmt_bp(e))}</title></rect>')
+            elif lane == "sv":
+                for s, e, t in data:  # type: ignore[misc, union-attr]
+                    parts.append(f'<rect class="{SV_CLASS.get(str(t), "m6")}" x="{sx(s):.1f}" y="{ly}" width="{max(sx(e) - sx(s), 1.2):.1f}" height="{lane_h}">'
+                                 f'<title>{chrom}: {esc(t)} {esc(fmt_bp(finite(e) - finite(s)))} at {esc(fmt_bp(s))}</title></rect>')
+            elif lane == "asm":
+                by_level: dict[float, list[str]] = {}
+                for first, n, level in _runs(list(data)):  # type: ignore[arg-type]
+                    if level > 0:
+                        x, x2 = sx(first * bin_bp), sx((first + n) * bin_bp)
+                        by_level.setdefault(level, []).append(f"M{x:.1f},{ly}h{max(x2 - x, 0.6):.1f}v{lane_h}h-{max(x2 - x, 0.6):.1f}z")
+                for level, shapes in sorted(by_level.items()):
+                    parts.append(f'<path class="m3" fill-opacity="{level:.2f}" d="{"".join(shapes)}"><title>{chrom}: about {level:.0%} of these bins '
+                                 f'assembled reliably</title></path>')
+    return _svg(width, len(rows) * row_h + 4, "".join(parts))
+
+
 def strip(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 170, row_h: int = 30) -> str:
     """One row per metric: points (id, value) with deterministic jitter, the median line, the IQR box, the
     outliers in the `bad` class and an optional threshold line. groups: {label, points, outliers?, threshold?,
@@ -420,8 +538,8 @@ def strip(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 1
         digits = int(finite(g.get("digits")))
         unit = str(g.get("unit") or "")
         q1, med, q3 = vals[len(vals) // 4], vals[len(vals) // 2], vals[(3 * len(vals)) // 4]
-        parts.append(f'<text x="{label_w - 6}" y="{yc + 4:.1f}" text-anchor="end">{esc(g["label"])}</text>'
-                     f'<line class="axis" x1="{label_w}" y1="{yc:.1f}" x2="{label_w + plot_w}" y2="{yc:.1f}"/>'
+        parts.append(_row_open(g, lo, hi, label_w, plot_w, yc) + _label(g, label_w - 6, yc + 4)
+                     + f'<line class="axis" x1="{label_w}" y1="{yc:.1f}" x2="{label_w + plot_w}" y2="{yc:.1f}"/>'
                      f'<rect class="iqr" x="{sx(q1):.1f}" y="{yc - 7:.1f}" width="{max(sx(q3) - sx(q1), 1):.1f}" height="14">'
                      f'<title>IQR {esc(fmt(q1, digits, unit))} – {esc(fmt(q3, digits, unit))}</title></rect>'
                      f'<line class="ln2" x1="{sx(med):.1f}" y1="{yc - 9:.1f}" x2="{sx(med):.1f}" y2="{yc + 9:.1f}">'
@@ -434,9 +552,118 @@ def strip(groups: list[dict[str, object]], *, width: int = 560, label_w: int = 1
         outliers = set(str(x) for x in (g.get("outliers") or [])) | set(str(x) for x in (g.get("beyond") or []))  # type: ignore[union-attr]
         for key, v in pts:
             cls = "bad" if key in outliers else "pt"
-            parts.append(f'<circle class="{cls}" cx="{sx(v):.1f}" cy="{yc + _jitter(key, row_h - 12):.1f}" r="3">'
+            parts.append(f'<circle class="{cls}" data-m="{esc(key)}" cx="{sx(v):.1f}" cy="{yc + _jitter(key, row_h - 12):.1f}" r="3">'
                          f'<title>{esc(key)}: {esc(fmt(v, digits, unit))}</title></circle>')
+        parts.append("</g>")
     return _svg(label_w + width, len(groups) * row_h + 4, "".join(parts))
+
+
+def context(rows: list[dict[str, object]], *, width: int = 520, label_w: int = 170, row_h: int = 26) -> str:
+    """One member among its cohort, a row per metric: the cohort's 5th to 95th percentile as a line, the
+    interquartile range as a box, the median as a tick, a threshold as a dashed line, and the member as a diamond
+    (a ring when it is an outlier or past the threshold), with its value and its percentile written at the right.
+    rows: {label, value, pct, p5, q1, med, q3, p95, lo, hi, threshold?, flagged?, digits?, unit?, help?, of?}."""
+    rows = [r for r in rows if r.get("value") is not None]
+    if not rows:
+        return "<p class='muted'>No data.</p>"
+    label_w = _label_room(rows, label_w)
+    plot_w = width - 8
+    text_w = 190
+    parts = []
+    for i, r in enumerate(rows):
+        yc = i * row_h + row_h / 2
+        v = finite(r["value"])
+        thr = r.get("threshold")
+        lo = min([finite(r["lo"]), v] + ([finite(thr)] if thr is not None else []))
+        hi = max([finite(r["hi"]), v] + ([finite(thr)] if thr is not None else []))
+        if hi <= lo:
+            lo, hi = lo - 1.0, hi + 1.0
+        pad = (hi - lo) * 0.06
+        lo, hi = lo - pad, hi + pad
+
+        def sx(x: object) -> float:
+            return label_w + (finite(x) - lo) / (hi - lo) * plot_w
+
+        digits = int(finite(r.get("digits")))
+        unit = str(r.get("unit") or "")
+        x = sx(v)
+        cls = "me bad" if r.get("flagged") else "me"
+        of = f" of {esc(r['of'])}" if r.get("of") else ""
+        parts.append(_label(r, label_w - 6, yc + 4)
+                     + f'<line class="axis" x1="{label_w}" y1="{yc:.1f}" x2="{label_w + plot_w}" y2="{yc:.1f}"/>'
+                     f'<line class="axis" x1="{sx(r["p5"]):.1f}" y1="{yc:.1f}" x2="{sx(r["p95"]):.1f}" y2="{yc:.1f}" stroke-width="2">'
+                     f'<title>5th to 95th percentile{of}: {esc(fmt(r["p5"], digits, unit))} – {esc(fmt(r["p95"], digits, unit))}</title></line>'
+                     f'<rect class="iqr" x="{sx(r["q1"]):.1f}" y="{yc - 6:.1f}" width="{max(sx(r["q3"]) - sx(r["q1"]), 1):.1f}" height="12">'
+                     f'<title>interquartile range{of}: {esc(fmt(r["q1"], digits, unit))} – {esc(fmt(r["q3"], digits, unit))}</title></rect>'
+                     f'<line class="ln2" x1="{sx(r["med"]):.1f}" y1="{yc - 8:.1f}" x2="{sx(r["med"]):.1f}" y2="{yc + 8:.1f}">'
+                     f'<title>median{of}: {esc(fmt(r["med"], digits, unit))}</title></line>')
+        if thr is not None:
+            parts.append(f'<line class="thr" x1="{sx(thr):.1f}" y1="{yc - 10:.1f}" x2="{sx(thr):.1f}" y2="{yc + 10:.1f}" stroke-dasharray="3,2">'
+                         f'<title>threshold {esc(fmt(thr, digits, unit))}</title></line>')
+        parts.append(f'<path class="{cls}" d="M{x:.1f},{yc - 6:.1f} L{x + 5:.1f},{yc:.1f} L{x:.1f},{yc + 6:.1f} L{x - 5:.1f},{yc:.1f} Z">'
+                     f'<title>this sample: {esc(fmt(v, digits, unit))}</title></path>'
+                     f'<text class="val" x="{label_w + plot_w + 12}" y="{yc + 4:.1f}">{esc(fmt(v, digits, unit))}</text>'
+                     f'<text x="{label_w + plot_w + text_w}" y="{yc + 4:.1f}" text-anchor="end">{esc(_ordinal(r.get("pct")))}</text>')
+    return _svg(label_w + width + text_w + 4, len(rows) * row_h + 4, "".join(parts))
+
+
+def over_time(points: list[tuple[str, str, float]], *, title: str = "", digits: int = 0, unit: str = "", width: int = 420, height: int = 150,
+              flagged: Iterable[str] = ()) -> str:
+    """A metric against a date: a point per member at its sequencing date (ISO, yyyy-mm-dd), the first and the last
+    date on the axis, three ticks of the value. A member of `flagged` is a ring. points: (id, date, value)."""
+    import datetime  # noqa: PLC0415
+    pts = []
+    for key, day, value in points:
+        try:
+            pts.append((str(key), datetime.date.fromisoformat(str(day)).toordinal(), finite(value), str(day)))
+        except ValueError:
+            continue
+    if not pts:
+        return "<p class='muted'>No data.</p>"
+    left, right, top, bottom = 58, 10, 18, 22
+    plot_w, plot_h = width - left - right, height - top - bottom
+    d0, d1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    lo, hi = min(p[2] for p in pts), max(p[2] for p in pts)
+    if hi <= lo:
+        lo, hi = lo - 1.0, hi + 1.0
+    pad = (hi - lo) * 0.08
+    lo, hi = lo - pad, hi + pad
+
+    def sx(day: int) -> float:
+        return left + (plot_w / 2 if d1 == d0 else (day - d0) / (d1 - d0) * plot_w)
+
+    def sy(v: float) -> float:
+        return top + plot_h - (v - lo) / (hi - lo) * plot_h
+
+    ringed = set(str(x) for x in flagged)
+    parts = [f'<text x="{left}" y="11" font-weight="600">{esc(title)}</text>',
+             f'<line class="axis" x1="{left}" y1="{top + plot_h}" x2="{left + plot_w}" y2="{top + plot_h}"/>',
+             f'<text x="{left}" y="{height - 6}">{esc(min(pts, key=lambda p: p[1])[3])}</text>']
+    if d1 > d0:
+        parts.append(f'<text x="{left + plot_w}" y="{height - 6}" text-anchor="end">{esc(max(pts, key=lambda p: p[1])[3])}</text>')
+    for f in (0.0, 0.5, 1.0):
+        v = lo + pad + f * (hi - lo - 2 * pad)
+        parts.append(f'<line x1="{left}" y1="{sy(v):.1f}" x2="{left + plot_w}" y2="{sy(v):.1f}"/>'
+                     f'<text x="{left - 5}" y="{sy(v) + 3:.1f}" text-anchor="end">{esc(fmt(v, digits, unit))}</text>')
+    parts.append('<g class="row" data-yc="0">')
+    for key, day, v, iso in pts:
+        parts.append(f'<circle class="{"bad" if key in ringed else "pt"}" data-m="{esc(key)}" cx="{sx(day) + _jitter(key, 6):.1f}" cy="{sy(v):.1f}" r="3">'
+                     f'<title>{esc(key)}: {esc(fmt(v, digits, unit))}, {esc(iso)}</title></circle>')
+    parts.append("</g>")
+    return _svg(width, height, "".join(parts))
+
+
+def _ordinal(pct: object) -> str:
+    """"37th percentile"; a member at the very bottom or top as "lowest", "highest"."""
+    if pct is None:
+        return ""
+    p = int(round(finite(pct)))
+    if p <= 0:
+        return "lowest"
+    if p >= 100:
+        return "highest"
+    suffix = "th" if 10 <= p % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(p % 10, "th")
+    return f"{p}{suffix} percentile"
 
 
 def lines(series: list[tuple[str, str, list[tuple[float, float]]]], *, width: int = 620, height: int = 240, x_label: str = "",

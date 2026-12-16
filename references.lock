@@ -258,6 +258,20 @@
       ],
       "install_subdir": "ugc-wgw-truth-0.1.0",
       "notes": "Truth data of the smoke's validate step (tests/smoke/run.sh validate, 0.18.0): the Genome in a Bottle HG002 v5.0q benchmark (NIST; based on the T2T-HG002 Q100 v1.1 assembly; supersedes v4.2.1 for HG002; a work of the US government, public domain; cite doi:10.1101/2025.09.21.677443), GRCh38, restricted to chr20 because the smoke data is chr20 only. Sources under https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/AshkenazimTrio/HG002_NA24385_son/v5.0q/ with GIAB's md5 (checksum.md5): smvar.vcf.gz c71acc71069bf7cd7f51eb8fb0c1a1ab, stvar.vcf.gz 34dbeeac5eb3fc09e94c5cb8cfe9e24f, smvar.benchmark.bed 3366858af85875cbb3c579412ffa4c56, stvar.benchmark.bed 55fc11c80ff376c0a8da99d0c69004f3; scripts/make-truth-slices.sh checks them, slices with bcftools 1.23.1 from pb_wdl_base (view --regions chr20, the source header kept, one ##ugc_wgw_truth_slice line added) and indexes with tabix; the BEDs are the chr20 rows unchanged. smvar: 179,633 records, 743 benchmark regions (58.1 Mb of chr20); stvar: 208,757 records (the SV benchmark VCF carries the small variants too, for representation matching), 214 regions (58.6 Mb). Not in the reference map: only the harness reads them, from <references>/ugc-wgw-truth-0.1.0/. Whole-genome scoring of a real HG002 run uses GIAB's full files (run.sh validate --truth-dir)."
+    },
+    "ugc-wgw-genes": {
+      "version": "0.1.0",
+      "source": "this repository (references/): GIAB's CMRG v1.00 gene coordinates for GRCh38, unchanged under a header",
+      "files": [
+        {
+          "name": "medical_genes.cmrg-1.00.GRCh38.bed",
+          "sha256": "340421349a1ae7af0063ad0a514eed2116d4e155e111a1bb7c30a78bf3dc0956",
+          "bytes": 8942,
+          "url": "https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/AshkenazimTrio/HG002_NA24385_son/CMRG_v1.00/GRCh38/SupplementaryFiles/GRCh38_CMRG_benchmark_gene_coordinates.bed"
+        }
+      ],
+      "install_subdir": "ugc-wgw-genes-0.1.0",
+      "notes": "The gene list of the summary pages' gene table (1.2.0; no task reads it, only `ugc-wgw summary`). medical_genes.cmrg-1.00.GRCh38.bed: the 273 genes of the Genome in a Bottle Challenging Medically Relevant Gene benchmark v1.00 (Wagner et al. 2022, Nat Biotechnol 40:672) with GIAB's own GRCh38 coordinates (gene spans from Ensembl; autosomes only), the 273 rows of GRCh38_CMRG_benchmark_gene_coordinates.bed (md5 ab47ef868d48846c573b02932906d4d1, as in GIAB's chksum.md5, downloaded 2026-12-16) unchanged under nine ## header lines that name the source, its checksum and the terms (a work of NIST, not subject to copyright in the United States). The list is the genes short-read benchmarks covered poorly; genes with very large copy-number variation are not in it (LPA, CR1, the KIR genes, SMN2). Ref-map key medical_genes_bed, read by the driver when it builds a sample's digest; a project names another list with `genes_bed` in config.json (a BED of chrom, start, end, name). A separate entry, not a bump of ugc-wgw-extras (its paths are call-cache keys); no task input names this file, so it is no part of any call-cache key."
     }
   }
 }

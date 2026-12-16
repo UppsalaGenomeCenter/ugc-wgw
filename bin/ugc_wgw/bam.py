@@ -173,6 +173,17 @@ def _header(fh: _Stream) -> tuple[str, int]:
     return text.rstrip("\x00"), n_ref
 
 
+def read_group_lines(path: Path) -> list[dict[str, str]]:
+    """The @RG lines of a BAM's header, each as {tag: value} (ID, PU, PM, DS, CM, ...). Reads the header only."""
+    with open(path, "rb") as raw:
+        text, _n_ref = _header(_Stream(raw))
+    out: list[dict[str, str]] = []
+    for line in text.splitlines():
+        if line.startswith("@RG"):
+            out.append({f[:2]: f[3:] for f in line.split("\t")[1:] if len(f) > 3 and f[2] == ":"})
+    return out
+
+
 def _records(fh: _Stream, limit: int) -> tuple[int, int]:
     """Read up to `limit` alignment records: (records, bases)."""
     n = bases = 0

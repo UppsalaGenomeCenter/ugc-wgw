@@ -177,6 +177,11 @@ grep -q '^##tr_map_input=strchive	STRchive-loci.v2.4.4.json@v2.4.4	sha256:bbfe88
 grep -q 'CC BY 4.0' "$trr/tr_disease_loci.strchive-2.4.4.tsv"
 [ "$(grep -vc '^#' "$trr/tr_disease_loci.strchive-2.4.4.tsv")" -eq 74 ]   # header + 73 named loci
 [ "$(grep -vc '^#' "$trr/tr_named_overlaps.tsv")" -eq 63 ]                # header + 62 twins
+# the gene list of the summary pages (references.lock ugc-wgw-genes): one shipped file, a reference-map key
+gn=$scratch/prefix/references/ugc-wgw-genes-0.1.0
+grep -q "^medical_genes_bed	$gn/medical_genes.cmrg-1.00.GRCh38.bed$" "$ref_map"
+grep -q '^## source md5: ab47ef868d48846c573b02932906d4d1' "$gn/medical_genes.cmrg-1.00.GRCh38.bed"
+[ "$(grep -vc '^#' "$gn/medical_genes.cmrg-1.00.GRCh38.bed")" -eq 273 ]
 # the smoke's truth data (references.lock ugc-wgw-truth): six shipped files, no reference-map key
 tr=$scratch/prefix/references/ugc-wgw-truth-0.1.0
 [ "$(sha256sum "$tr/HG002_GRCh38_v5.0q_smvar.chr20.vcf.gz" | cut -d' ' -f1)" = 8cb4332ba078d77e4720c22c5de912a3cac933988953611549b30abadb7edcdd ]

@@ -290,14 +290,94 @@ def coverage_ratios(chrom_rows: list[dict[str, object]], y_threshold: float) -> 
     return out
 
 
+GENE_BUCKET = 100_000      # genes are found per window through buckets of this size
+GENE_MIN_DEPTH = 10.0      # a 500 bp window counts as covered from this depth
+
+
+MOVIE = re.compile(r"^(m\d+[a-zA-Z]?)_(\d{2})(\d{2})(\d{2})_(\d{6})(?:_(s\d+))?")
+
+
+def sequencing_block(read_groups: list[dict[str, str]]) -> dict[str, object]:
+    """Where and when a sample was sequenced, from the read groups of its BAM: per PacBio movie (the PU tag,
+    m<instrument>_<yymmdd>_<hhmmss>[_s<cell>]) the instrument, the run (instrument, date and time: the cells of one
+    run share it), the date and the cell; the instrument model (PM), the binding and sequencing kits and the
+    basecaller (DS) and the chemistry (CM). Lists hold each value once, in the header's order. The library and
+    sample names of the header are not kept."""
+    out: dict[str, list[str]] = {k: [] for k in ("movies", "runs", "instruments", "dates", "models", "binding_kits", "sequencing_kits",
+                                                  "basecallers", "chemistry")}
+
+    def add(key: str, value: str | None) -> None:
+        if value and value not in out[key]:
+            out[key].append(value)
+
+    for rg in read_groups:
+        movie = rg.get("PU", "")
+        add("movies", movie)
+        m = MOVIE.match(movie)
+        if m:
+            add("instruments", m.group(1))
+            add("runs", f"{m.group(1)}_{m.group(2)}{m.group(3)}{m.group(4)}_{m.group(5)}")
+            add("dates", f"20{m.group(2)}-{m.group(3)}-{m.group(4)}")
+        add("models", rg.get("PM"))
+        add("chemistry", rg.get("CM"))
+        fields = dict(item.split("=", 1) for item in rg.get("DS", "").split(";") if "=" in item)
+        add("binding_kits", fields.get("BINDINGKIT"))
+        add("sequencing_kits", fields.get("SEQUENCINGKIT"))
+        add("basecallers", fields.get("BASECALLERVERSION"))
+    out["dates"].sort()
+    return {"read_groups": len(read_groups), **out}
+
+
+def read_genes_bed(lines: Iterable[str]) -> dict[str, list[tuple[int, int, str]]]:
+    """A gene list as BED (chrom, start, end, name; # lines are comments): per contig, sorted by start."""
+    out: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    for line in lines:
+        p = line.rstrip("\n").split("\t")
+        if line.startswith("#") or len(p) < 4:
+            continue
+        try:
+            out[p[0]].append((int(p[1]), int(p[2]), p[3]))
+        except ValueError:
+            continue
+    return {c: sorted(v) for c, v in out.items()}
+
+
+def _gene_buckets(genes: dict[str, list[tuple[int, int, str]]]) -> dict[str, dict[int, list[tuple[int, int, str]]]]:
+    out: dict[str, dict[int, list[tuple[int, int, str]]]] = {}
+    for chrom, rows in genes.items():
+        b: dict[int, list[tuple[int, int, str]]] = defaultdict(list)
+        for g in rows:
+            for k in range(g[0] // GENE_BUCKET, (g[1] - 1) // GENE_BUCKET + 1):
+                b[k].append(g)
+        out[chrom] = dict(b)
+    return out
+
+
+def overlap_bp(intervals: list[tuple[int, int]], start: int, end: int) -> int:
+    """Bases of [start, end) inside the sorted, non-overlapping intervals."""
+    import bisect  # noqa: PLC0415
+    i = bisect.bisect_right(intervals, (start, 1 << 62)) - 1
+    total = 0
+    for s, e in intervals[max(i, 0):]:
+        if s >= end:
+            break
+        total += max(0, min(e, end) - max(s, start))
+    return total
+
+
 def aggregate_region_bed(lines: Iterable[bytes], bin_bp: int = 1_000_000,
-                         contigs: Iterable[str] | None = PRIMARY_CONTIGS) -> dict[str, object]:
-    """mosdepth regions bed (500 bp windows): mean depth per `bin_bp` bin per contig, one pass, exact."""
+                         contigs: Iterable[str] | None = PRIMARY_CONTIGS,
+                         genes: dict[str, list[tuple[int, int, str]]] | None = None) -> dict[str, object]:
+    """mosdepth regions bed (500 bp windows): mean depth per `bin_bp` bin per contig, one pass, exact. With
+    `genes` (read_genes_bed), also per gene the windows that overlap it: their number, their mean depth, the share
+    at GENE_MIN_DEPTH or more, and the lowest."""
     contig_list = list(contigs) if contigs is not None else None
     keep = set(contig_list) if contig_list is not None else None
     sums: dict[str, dict[int, float]] = defaultdict(dict)
     counts: dict[str, dict[int, int]] = defaultdict(dict)
     ends: dict[str, int] = {}
+    buckets = _gene_buckets(genes) if genes else {}
+    acc: dict[str, list[float]] = {}                # gene -> [windows, depth sum, windows covered, lowest]
     for line in lines:
         parts = line.split(b"\t", 3)
         if len(parts) < 4:
@@ -316,6 +396,17 @@ def aggregate_region_bed(lines: Iterable[bytes], bin_bp: int = 1_000_000,
         c[b] = c.get(b, 0) + 1
         if end > ends.get(chrom, 0):
             ends[chrom] = end
+        if buckets:
+            for gs, ge, name in buckets.get(chrom, {}).get(start // GENE_BUCKET, ()):
+                if gs < end and ge > start:
+                    a = acc.get(name)
+                    if a is None:
+                        acc[name] = [1.0, depth, 1.0 if depth >= GENE_MIN_DEPTH else 0.0, depth]
+                    else:
+                        a[0] += 1
+                        a[1] += depth
+                        a[2] += 1 if depth >= GENE_MIN_DEPTH else 0
+                        a[3] = min(a[3], depth)
     order = [c for c in contig_list if c in ends] if contig_list is not None else sorted(ends)
     chroms: dict[str, object] = {}
     for chrom in order:
@@ -323,7 +414,11 @@ def aggregate_region_bed(lines: Iterable[bytes], bin_bp: int = 1_000_000,
         s, c = sums[chrom], counts[chrom]
         chroms[chrom] = {"len": ends[chrom],
                          "bins": [round(s[i] / c[i], 3) if c.get(i) else None for i in range(n)]}
-    return {"bin_bp": bin_bp, "chroms": chroms}
+    out: dict[str, object] = {"bin_bp": bin_bp, "chroms": chroms}
+    if genes is not None:
+        out["genes"] = {name: {"windows": int(a[0]), "mean": round(a[1] / a[0], 2), "covered": round(a[2] / a[0], 4), "min": round(a[3], 2)}
+                        for name, a in acc.items()}
+    return out
 
 
 def parse_copynum_summary(doc: object) -> dict[str, object]:
@@ -360,13 +455,20 @@ def parse_bedgraph(lines: Iterable[str], contigs: Iterable[str] | None = PRIMARY
     return dict(out)
 
 
+GENOME_MIN_SEGMENT = 250_000   # a run of homozygosity or a phase block is kept with its place from this length (the genome picture)
+GENOME_LARGE_SV = 10_000       # a PASS structural variant is kept with its place from this length
+GENOME_MAX_SVS = 500
+
+
 def parse_roh_out(lines: Iterable[bytes]) -> dict[str, object]:
-    """bcftools roh output: the RG (region) lines only; ST (per-site state) lines are skipped."""
+    """bcftools roh output: the RG (region) lines only; ST (per-site state) lines are skipped. `segments`: the runs
+    of GENOME_MIN_SEGMENT and more with their place, per contig."""
     n = 0
     total = 0
     longest = 0
     by_chrom: Counter = Counter()
     hist: Counter = Counter()
+    segments: dict[str, list[list[int]]] = defaultdict(list)
     for line in lines:
         if not line.startswith(b"RG\t"):
             continue
@@ -380,10 +482,40 @@ def parse_roh_out(lines: Iterable[bytes]) -> dict[str, object]:
         n += 1
         total += length
         longest = max(longest, length)
-        by_chrom[p[2].decode("ascii", "replace")] += length
+        chrom = p[2].decode("ascii", "replace")
+        by_chrom[chrom] += length
         hist[_bin_label(length, ROH_EDGES, ROH_BINS)] += 1
+        if length >= GENOME_MIN_SEGMENT:
+            try:
+                segments[chrom].append([int(p[3]), int(p[4])])
+            except ValueError:
+                pass
     return {"n": n, "total_bp": total, "longest_bp": longest, "by_chrom": dict(by_chrom),
-            "hist": [[label, hist.get(label, 0)] for label in ROH_BINS]}
+            "hist": [[label, hist.get(label, 0)] for label in ROH_BINS], "segments": {c: sorted(v) for c, v in segments.items()}}
+
+
+def read_bed_intervals(lines: Iterable[str], contigs: Iterable[str] | None = PRIMARY_CONTIGS) -> dict[str, list[tuple[int, int]]]:
+    """A BED's intervals per contig, sorted and merged."""
+    keep = set(contigs) if contigs is not None else None
+    raw: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for line in lines:
+        p = line.split("\t")
+        if len(p) < 3 or line.startswith(("#", "track", "browser")) or (keep is not None and p[0] not in keep):
+            continue
+        try:
+            raw[p[0]].append((int(p[1]), int(p[2])))
+        except ValueError:
+            continue
+    out: dict[str, list[tuple[int, int]]] = {}
+    for chrom, rows in raw.items():
+        merged: list[tuple[int, int]] = []
+        for s, e in sorted(rows):
+            if merged and s <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+            else:
+                merged.append((s, e))
+        out[chrom] = merged
+    return out
 
 
 def _info(field: bytes) -> dict[bytes, bytes]:
@@ -395,13 +527,15 @@ def _info(field: bytes) -> dict[bytes, bytes]:
 
 
 def parse_sv_vcf(lines: Iterable[bytes]) -> dict[str, object]:
-    """A sawfish (or svx-merged) SV VCF: records by SVTYPE, SVLEN size bins, filters, SUPP and samples."""
+    """A sawfish (or svx-merged) SV VCF: records by SVTYPE, SVLEN size bins, filters, SUPP and samples; `large`: the
+    PASS records of GENOME_LARGE_SV and more with their place (contig, start, end, type), longest first."""
     counts: Counter = Counter()
     sizes: dict[str, Counter] = defaultdict(Counter)
     filters: Counter = Counter()
     supp: Counter = Counter()
     samples: list[str] = []
     n = 0
+    spans: dict[str, list[tuple[int, int, str]]] = defaultdict(list)   # PASS records with a length: (start, end, type)
     for line in lines:
         if line.startswith(b"#"):
             if line.startswith(b"#CHROM"):
@@ -420,6 +554,10 @@ def parse_sv_vcf(lines: Iterable[bytes]) -> dict[str, object]:
             try:
                 size = abs(int(svlen.split(b",")[0]))
                 sizes[svtype][_bin_label(size, SV_SIZE_EDGES, SV_SIZE_BINS)] += 1
+                if p[6] == b"PASS":
+                    pos = int(p[1])
+                    end = int(info[b"END"]) if b"END" in info else pos + (size if svtype != "INS" else 1)
+                    spans[p[0].decode("ascii", "replace")].append((pos, max(end, pos + 1), svtype))
             except ValueError:
                 pass
         s = info.get(b"SUPP")
@@ -428,9 +566,12 @@ def parse_sv_vcf(lines: Iterable[bytes]) -> dict[str, object]:
                 supp[int(s)] += 1
             except ValueError:
                 pass
+    large = sorted(((c, s, e, t) for c, rows in spans.items() for s, e, t in rows if e - s >= GENOME_LARGE_SV), key=lambda r: -(r[2] - r[1]))
     return {"n": n, "counts": dict(counts), "sizes": {t: dict(c) for t, c in sizes.items()},
             "size_bins": SV_SIZE_BINS, "filters": dict(filters),
-            "supp": {str(k): v for k, v in sorted(supp.items())}, "samples": samples}
+            "supp": {str(k): v for k, v in sorted(supp.items())}, "samples": samples,
+            "large": [[c, s, e, t] for c, s, e, t in large[:GENOME_MAX_SVS]], "n_large": len(large),
+            "_spans": {c: sorted(rows) for c, rows in spans.items()}}   # every PASS record's place: for the caller, not kept in a digest
 
 
 def parse_phase_stats(lines: Iterable[str]) -> dict[str, object]:
@@ -448,13 +589,16 @@ def parse_phase_stats(lines: Iterable[str]) -> dict[str, object]:
 
 
 def parse_phase_blocks(lines: Iterable[str]) -> dict[str, object]:
-    """HiPhase blocks: count, N50 by block length and a length histogram."""
+    """HiPhase blocks: count, N50 by block length and a length histogram; `segments`: the blocks of
+    GENOME_MIN_SEGMENT and more with their place, per contig."""
     cols, rows = table(lines)
     lengths: list[int] = []
+    blocks: dict[str, list[tuple[int, int]]] = defaultdict(list)
     for r in rows:
         s, e = _int(r.get("start")), _int(r.get("end"))
         if s is not None and e is not None and e >= s:
             lengths.append(e - s)
+            blocks[str(r.get("chrom") or "")].append((s, e))
     hist: Counter = Counter(_bin_label(x, BLOCK_EDGES, BLOCK_BINS) for x in lengths)
     n50 = 0
     if lengths:
@@ -466,7 +610,9 @@ def parse_phase_blocks(lines: Iterable[str]) -> dict[str, object]:
                 n50 = x
                 break
     return {"n": len(lengths), "n50": n50, "total_bp": sum(lengths),
-            "hist": [[label, hist.get(label, 0)] for label in BLOCK_BINS]}
+            "hist": [[label, hist.get(label, 0)] for label in BLOCK_BINS],
+            "segments": {c: [[s, e] for s, e in sorted(v) if e - s >= GENOME_MIN_SEGMENT] for c, v in blocks.items() if c},
+            "_blocks": {c: sorted(v) for c, v in blocks.items() if c}}   # every block: for the caller, not kept in a digest
 
 
 POSITIONAL_TRID_RE = re.compile(rb"TRID=[^;_\t]+_\d+_\d+_")

@@ -406,9 +406,88 @@ class BatchTest(unittest.TestCase):
             self.assertIn(needle, page, needle)
         data = summary_cohort.explorer_data({"members": rows, "distributions": {}})
         self.assertEqual([(m["key"], m["v"]) for m in data["metrics"]], [("cell_use_mean", [round(12 / 7, 3), 1.0])])
-        sample = summary._sequencing_html(b, block["movie_use"])
+        sample = summary._sequencing_html(b, block["movie_use"]) + summary._movies_html(b, block["movie_use"])
         for needle in ("SMRT cell and use (7)", "3: EA000001, EA000002, EA000009", "<td>EA000009</td>", second):
             self.assertIn(needle, sample, needle)
+
+    def test_a_samples_reads_by_use_of_a_cell(self):
+        """The project knows each sample's read files per movie (reads, bases, sampled quality): with the cells' uses
+        that is the sample's share of bases by use, and over the cohort the uses compared."""
+        from ugc_wgw import bam
+        from .helpers import write_bam
+        tmp = Path(tempfile.mkdtemp())
+        info = bam.inspect(write_bam(tmp / "a.bam", reads=20, read_len=1000, movie="m84999_261113_101058_s1", rq=0.9999, pbi_reads=20))
+        self.assertEqual((info.reads, info.reads_exact, info.bases, info.quality_sampled), (20, True, 20000, 40.0))
+        self.assertIsNone(bam.inspect(write_bam(tmp / "b.bam", reads=5)).quality_sampled)       # reads without the tag
+        self.assertEqual((bam.phred(1.0), round(bam.phred(0.999), 1)), (60.0, 30.0))
+
+        def f(movie, reads, length, q, exact=True):
+            return {"movies": [movie], "reads": reads, "bases": reads * length, "reads_exact": exact, "quality_sampled": q}
+        m1, m2, m3, n1 = "m84999_261113_101058_s1", "m84999_261114_210810_s1", "m84999_261117_103915_s1", "m84999_261113_104016_s2"
+        stored = {"/x/1.bam": f(m1, 1000, 16000, 38.0), "/x/2.bam": f(m2, 900, 15000, 37.0), "/x/3.bam": f(m3, 500, 12000, 35.0),
+                  "/x/4.bam": {"movies": [m1, m2], "reads": 5, "bases": 50}, "/x/5.bam": {"movies": [n1]}}
+        files = sp.input_yields(list(stored), stored)
+        self.assertEqual([(x["movie"], x["reads"], x["bases"], x["quality"]) for x in files],
+                         [(m1, 1000, 16000000, 38.0), (m2, 900, 13500000, 37.0), (m3, 500, 6000000, 35.0), (None, 5, 50, None)])
+        self.assertNotIn("/x/", json.dumps(files))
+        self.assertEqual(sp.pool_yields(files[:2]), {"reads": 1900, "bases": 29500000, "mean_read_length": 15526, "reads_exact": True,
+                                                    "quality": round((38.0 * 1000 + 37.0 * 900) / 1900, 2)})
+        self.assertIsNone(sp.pool_yields([]))
+        cells = [{"movie": m, "run_id": "r84999_20261113_100251", "cell_id": "EA000001", "cell_kit": "103-483-800"} for m in (m1, m2, m3)]
+        other = {"/y/1.bam": f(m1, 1000, 16000, 38.0), "/y/2.bam": f(m2, 1000, 16000, 38.0, exact=False)}
+        rows = [{"id": "a", "present": True, "movies": [m1, m2, m3], "seq_cells": cells, "seq_inputs": files, "instrument": "m84999"},
+                {"id": "b", "present": True, "movies": [m1, m2], "seq_cells": cells[:2], "seq_inputs": sp.input_yields(list(other), other), "instrument": "m84999"},
+                {"id": "c", "present": True, "movies": [m1], "seq_cells": cells[:1], "seq_inputs": [], "instrument": "m84999"}]
+        block = summary_cohort.cohort_batches(rows)
+        self.assertEqual(rows[0]["use_share"], {"1": round(16.0 / 35.5, 4), "2": round(13.5 / 35.5, 4), "3": round(6.0 / 35.5, 4)})
+        self.assertEqual((rows[0]["cell_use_mean"], rows[0]["cell_use_weighted"]), (round((16.0 + 2 * 13.5 + 3 * 6.0) / 35.5, 3), True))
+        self.assertEqual((rows[1]["use_share"], rows[1]["cell_use_mean"]), ({"1": 0.5, "2": 0.5}, 1.5))
+        self.assertEqual((rows[2].get("use_share"), rows[2]["cell_use_mean"], rows[2].get("cell_use_weighted")), (None, 1.0, None))   # no record: by cells
+        self.assertEqual([(u["use"], u["cells"], u["bases"], u["mean_read_length"], u["quality"]) for u in block["by_use"]],
+                         [(1, 1, 32000000, 16000, 38.0), (2, 1, 29500000, 15526, round((37.0 * 900 + 38.0 * 1000) / 1900, 2)), (3, 1, 6000000, 12000, 35.0)])
+        # within a sample and a cell: a's second use is 13.5 of 16.0 and b's 16.0 of 16.0, the median 0.92; only a has a third
+        self.assertEqual([(u["samples"], u["bases_per_sample"], u["pairs"], u["ratio_first"]) for u in block["by_use"]],
+                         [(2, 16000000, None, None), (2, 14750000, 2, round((13.5 / 16 + 1.0) / 2, 4)), (1, 6000000, 1, 0.375)])
+        self.assertEqual((block["yield_members"], block["yield_exact"]), (2, False))
+        self.assertEqual([r["held"]["bases"] for r in block["runs"]], [32000000, 29500000, 6000000])
+        self.assertEqual([u["held"]["bases"] for u in block["cells"][0]["uses"]], [32000000, 29500000, 6000000])
+        page = summary_cohort._batches_html(block, rows, {}, lambda x: summary.Raw(f"<a>{x}</a>"))
+        for needle in ("<h3>The uses compared</h3>", ">bases (Gb)</th>", "against its first use (pairs)", ">92 % (2)</td>", ">38 % (1)</td>", "estimated from its size where not",
+                       "· <span class=\"nw\">0.0 Gb</span>", "samples check"):
+            self.assertIn(needle, page, needle)
+        data = summary_cohort.explorer_data({"members": rows, "distributions": {}})
+        self.assertEqual([(m["key"], m["label"], m["v"]) for m in data["metrics"]],
+                         [("cell_use_mean", "mean use of the member's bases", [rows[0]["cell_use_mean"], 1.5, 1.0]),
+                          ("use_share_1", "bases from use 1 of a SMRT cell (%)", [45.07, 50.0, None]),
+                          ("use_share_2", "bases from use 2 of a SMRT cell (%)", [38.03, 50.0, None]),
+                          ("use_share_3", "bases from use 3 of a SMRT cell (%)", [16.9, 0.0, None])])
+        seq = {"movies": [m1, m2, m3], "cells": cells, "inputs": files, "instruments": ["m84999"], "models": ["REVIO"], "dates": ["2026-11-13"]}
+        sample = summary._movies_html(seq, block["movie_use"])
+        for needle in (">share</th>", "45.1 %", "use 1 <b>45&nbsp;%</b>, use 2 <b>38&nbsp;%</b>, use 3 <b>17&nbsp;%</b>", "<details open>", "and what the sample got from it", "exact (from each file", "16.0 Mb", ">38.0</td>"):
+            self.assertIn(needle, sample, needle)
+        checked = summary._movies_html(seq, block["movie_use"], {"read_count": 2500.0, "read_length_mean": 14000.0})
+        self.assertIn("Together the files hold 2,400 reads and 35.5 Mb; the sample's aligned reads are 2,500 with 35.0 Mb (101&nbsp;% of that", checked)
+        self.assertNotIn("Together the files", sample)
+        self.assertNotIn(">share</th>", summary._movies_html({**seq, "inputs": files[:1]}, block["movie_use"]))
+        self.assertEqual(summary._sequencing_parts({}), ("", ""))   # not every movie: no shares
+
+    def test_the_project_record_reaches_the_digest_at_every_summary(self):
+        from .helpers import make_project, run_cli, write_bam, write_tsv
+        tmp = Path(tempfile.mkdtemp())
+        cfg = make_project(tmp)
+        a = write_bam(tmp / "a.bam", reads=30, read_len=2000, movie="m84999_261113_101058_s1", sample="S1", rq=0.999, pbi_reads=30)
+        b = write_bam(tmp / "b.bam", reads=10, read_len=1000, movie="m84999_261114_210810_s1", sample="S1", rq=0.99)
+        code, _, err = run_cli(["--project", str(cfg.project_dir), "samples", "add", str(write_tsv(tmp, [{"sample_id": "S1", "hifi_reads": f"{a},{b}"}]))])
+        self.assertEqual(code, 0, err)
+        from ugc_wgw.db import DB
+        digest = {"sequencing": {"movies": []}}
+        summary._input_yields(DB(cfg.db_path), "S1", digest)
+        self.assertEqual(digest["sequencing"]["inputs"],
+                         [{"movie": "m84999_261113_101058_s1", "reads": 30, "bases": 60000, "reads_exact": True, "quality": 30.0},
+                          {"movie": "m84999_261114_210810_s1", "reads": 10, "bases": 10000, "reads_exact": True, "quality": 20.0}])
+        untouched = {"sequencing": None}
+        summary._input_yields(DB(cfg.db_path), "S1", untouched)
+        self.assertEqual(untouched, {"sequencing": None})
 
     def test_homozygosity_is_compared_on_the_autosomes(self):
         """With one X, all of chrX is a run: a total over every chromosome is 100 to 150 Mb larger in an XY sample."""

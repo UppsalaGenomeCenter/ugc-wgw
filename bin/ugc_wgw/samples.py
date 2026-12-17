@@ -399,6 +399,7 @@ def check_samples(db: DB, ids: list[str], thresholds: dict[str, object] | None, 
                 rows.append({"sample_id": sid, "kind": kind, "file": Path(p).name, "size": bam.fmt_bytes(info.bytes),
                              "reads": f"{'' if info.reads_exact else '~'}{info.reads:,}" if info.reads else "",
                              "bases": bam.fmt_bases(info.bases) if info.bases else "",
+                             "quality": "" if info.quality_sampled is None else f"{info.quality_sampled:.1f}",
                              "movie": ",".join(info.movies), "status": status})
         floor = thr["sample_gbases_min"]
         if not stored and floor and rec.hifi_reads and total_bases / 1e9 < floor \

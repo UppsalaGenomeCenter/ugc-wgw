@@ -317,7 +317,7 @@ def sequencing_runs(movies: Iterable[str]) -> dict[str, str]:
     four cells half an hour apart, each a movie with its own time), so a load is the movies of one instrument whose
     starts follow each other within RUN_GAP_HOURS, named after its first movie without the position
     (m84999_261113_101058). It is the unit a pool of samples shares. An instrument run (the RUNID of a read group)
-    can hold several loads: a cell that is used again is started again within the same run, a day or more later.
+    can hold several loads: a cell that is used again is started again a day or more later, in the same run or a new one.
     A name that is not a movie's is a load of its own."""
     by_instrument: dict[str, list[tuple[float, str]]] = defaultdict(list)
     out: dict[str, str] = {}
@@ -336,6 +336,42 @@ def sequencing_runs(movies: Iterable[str]) -> dict[str, str]:
             out[movie] = run
             last = start
     return out
+
+
+def input_yields(paths: Iterable[str], input_info: dict[str, dict[str, object]]) -> list[dict[str, object]]:
+    """What the project recorded about a sample's read files at registration (bam.inspect; `samples check` reads
+    them again), one row per file: its movie (None when the file holds several: its reads cannot be told apart
+    then), reads (`reads_exact` with a .pbi beside the file, else estimated from its size), bases (reads times the
+    mean length of the first records), and the median read quality of those records when they carry it. The file's
+    name is not kept."""
+    out: list[dict[str, object]] = []
+    for path in paths:
+        info = input_info.get(path) or {}
+        if not info.get("reads") or not info.get("bases"):
+            continue
+        movies = [str(m) for m in info.get("movies") or []]  # type: ignore[union-attr]
+        out.append({"movie": movies[0] if len(movies) == 1 else None, "reads": int(info["reads"]), "bases": int(info["bases"]),  # type: ignore[call-overload]
+                    "reads_exact": bool(info.get("reads_exact")), "quality": info.get("quality_sampled")})
+    return out
+
+
+def pool_yields(rows: Iterable[dict[str, object]]) -> dict[str, object] | None:
+    """Rows of input_yields (or of this function) as one: reads, bases, the mean read length, the read quality as
+    the mean of the rows' medians weighted by their reads, and whether every read count is exact."""
+    reads = bases = q_reads = 0
+    q_sum, exact, n = 0.0, True, 0
+    for r in rows:
+        n += 1
+        reads += int(r["reads"])  # type: ignore[call-overload]
+        bases += int(r["bases"])  # type: ignore[call-overload]
+        exact = exact and bool(r.get("reads_exact"))
+        if r.get("quality") is not None:
+            q_sum += float(r["quality"]) * int(r["reads"])  # type: ignore[arg-type, call-overload]
+            q_reads += int(r["reads"])  # type: ignore[call-overload]
+    if not n or not reads:
+        return None
+    return {"reads": reads, "bases": bases, "mean_read_length": round(bases / reads), "reads_exact": exact,
+            "quality": round(q_sum / q_reads, 2) if q_reads else None}
 
 
 def cell_uses(cell_of: dict[str, str]) -> dict[str, int]:

@@ -1391,28 +1391,79 @@ def _genes_html(block: dict[str, object], depth_mean: object) -> str:
 
 
 def _sequencing_html(seq: dict[str, object], uses: dict[str, int] | None = None) -> str:
-    """Where and when the sample was sequenced, from its BAM's read groups. `uses`: movie -> which load of its SMRT
-    cell it is, as the cohort counts it (a page made with --cohort)."""
+    """Where and when the sample was sequenced, from its BAM's read groups (the table of facts)."""
+    return _sequencing_parts(seq, uses)[0]
+
+
+def _movies_html(seq: dict[str, object], uses: dict[str, int] | None = None, reads: dict[str, object] | None = None) -> str:
+    """Each movie of the sample with its run, SMRT cell and use and, where the project has the sample's read files per
+    movie, what the sample got from it: a table as wide as the section. `reads`: the digest's read statistics, to
+    set the files' sum beside what was counted in the aligned reads."""
+    return _sequencing_parts(seq, uses, reads)[1]
+
+
+def _sequencing_parts(seq: dict[str, object], uses: dict[str, int] | None = None, reads: dict[str, object] | None = None) -> tuple[str, str]:
+    """(the facts, the movies). `uses`: movie -> which load of its SMRT cell it is, as the cohort counts it (a page
+    made with --cohort)."""
     if not seq.get("movies"):
-        return ""
+        return "", ""
     cells: list[dict[str, str]] = [c for c in seq.get("cells") or [] if isinstance(c, dict) and c.get("cell_id")]  # type: ignore[union-attr]
-    cell_rows = [[c.get("movie"), c.get("run_id") or "–", c.get("cell_id"), sv.fmt((uses or {}).get(str(c.get("movie")))) if uses else "–"] for c in cells]
     cell_ids = list(dict.fromkeys(str(c.get("cell_id")) for c in cells))
+    # what the sample's read files hold per movie, and so per use of a cell
+    files: list[dict[str, object]] = [f for f in seq.get("inputs") or [] if isinstance(f, dict)]  # type: ignore[union-attr]
+    per_movie = {m: sp.pool_yields(f for f in files if f.get("movie") == m) for m in {str(f.get("movie")) for f in files if f.get("movie")}}
+    total = sum(int(y["bases"]) for y in per_movie.values() if y)  # type: ignore[call-overload]
+    have_yield = bool(total) and all(per_movie.get(str(c.get("movie"))) for c in cells) and bool(cells)
+
+    def held(movie: object) -> list[object]:
+        y = per_movie.get(str(movie)) if have_yield else None
+        if not y:
+            return []
+        return [sv.fmt(y["reads"]), Raw(f'<span data-v="{int(y["bases"])}">{_esc(sv.fmt_bp(y["bases"]))}</span>'),  # type: ignore[call-overload]
+                f"{100 * int(y['bases']) / total:.1f} %", sv.fmt(y["mean_read_length"]), sv.fmt(y["quality"], 1)]  # type: ignore[call-overload]
+
+    cell_rows = [[c.get("movie"), c.get("run_id") or "–", c.get("cell_id"), sv.fmt((uses or {}).get(str(c.get("movie")))) if uses else "–"]
+                 + held(c.get("movie")) for c in cells]
+    by_use: dict[int, int] = {}
+    if have_yield and uses:
+        for c in cells:
+            use = uses.get(str(c.get("movie")))
+            if use:
+                by_use[use] = by_use.get(use, 0) + int(per_movie[str(c.get("movie"))]["bases"])  # type: ignore[index, call-overload]
+    use_line = ("<p class='small'>Share of the sample's bases by use of the cell: "
+                + ", ".join(f"use {u} <b>{100 * b / sum(by_use.values()):.0f}&nbsp;%</b>" for u, b in sorted(by_use.items())) + ".</p>") if len(by_use) > 1 else ""
+    exact = all(bool(y and y.get("reads_exact")) for y in per_movie.values())
+    # the files' sum beside the count over the sample's aligned reads: how far the estimate from each file's start is off
+    counted, mean_len = sv.finite((reads or {}).get("read_count")), sv.finite((reads or {}).get("read_length_mean"))
+    files_reads = sum(int(y["reads"]) for y in per_movie.values() if y)  # type: ignore[call-overload]
+    check = (f" Together the files hold {sv.fmt(files_reads)} reads and {sv.fmt_bp(total)}; the sample's aligned reads are "
+             f"{sv.fmt(counted)} with {sv.fmt_bp(counted * mean_len)} ({100 * total / (counted * mean_len):.0f}&nbsp;% of that in the files' sum)."
+             if have_yield and counted > 0 and mean_len > 0 else "")
 
     def join(key: str) -> str:
         return ", ".join(str(x) for x in seq.get(key) or []) or "–"  # type: ignore[union-attr]
 
-    return ("<div><h3>Sequencing</h3>" + _kv([
+    facts = ("<div><h3>Sequencing</h3>" + _kv([
         ["instrument", f"{join('instruments')} ({join('models')})"], ["dates", join("dates")],
         ["movies", f"{len(seq.get('movies') or [])}: {join('movies')}"]]  # type: ignore[arg-type]
         + ([["SMRT cells", f"{len(cell_ids)}: {', '.join(cell_ids)}"]] if cell_ids else []) + [
         ["chemistry", join("chemistry")], ["binding kit / sequencing kit", f"{join('binding_kits')} / {join('sequencing_kits')}"],
         ["basecaller", join("basecallers")]])
-        + (("<details><summary>" + _esc(f"Each movie's run, SMRT cell and use ({len(cell_rows)})") + "</summary>"
-            + _table(["movie", "run", "SMRT cell", "use"], cell_rows, cls="")
-            + "<p class='small muted'>A cell that is loaded again keeps its id. The use is counted by the cohort among the movies it holds"
-            + ("" if uses else "; this page was made without one") + ".</p></details>") if cell_rows else "")
         + "<p class='small muted'>From the read groups of the sample's BAM. A movie is one load of one SMRT cell; on the cohort page the members are grouped by load.</p></div>")
+    movies = ((("<details" + (" open" if have_yield else "") + "><summary>"
+            + _esc(f"Each movie's run, SMRT cell and use ({len(cell_rows)})" + (", and what the sample got from it" if have_yield else "")) + "</summary>"
+            + _table(["movie", "run", "SMRT cell", "use"] + (["reads", "bases", "share", "mean read length", "read quality"] if have_yield else []),
+                     cell_rows, cls="sortable" if have_yield else "")
+            + use_line
+            + "<p class='small muted'>A cell that is loaded again keeps its id. The use is counted by the cohort among the movies it holds"
+            + ("" if uses else "; this page was made without one") + "."
+            + ((" Reads, bases and quality are those of the sample's read files as they were registered: the read count is "
+                + ("exact (from each file's index)" if exact else "estimated from the file's size where it has no .pbi index")
+                + ", the bases are the reads times the mean length of the file's first 1,000 reads, the quality is the median of those reads."
+                + check)
+               if have_yield else "")
+            + "</p></details>") if cell_rows else ""))
+    return facts, movies
 
 
 def _software_sections(prov: dict[str, object], tools: list[dict[str, object]], project_url: str, versions_note: str = "") -> str:
@@ -1839,7 +1890,8 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
         ["read length mean / median / N50", f"{sv.fmt(reads.get('read_length_mean'), 0)} / {sv.fmt(reads.get('read_length_median'), 0)} / {sv.fmt(reads.get('read_length_n50'), 0)} bp"],
         ["read quality mean / median", f"{sv.fmt(reads.get('read_quality_mean'), 1)} / {sv.fmt(reads.get('read_quality_median'), 1)}"],
         ["gap-compressed identity mean / median", f"{sv.fmt(reads.get('gap_compressed_identity_mean'), 2)} / {sv.fmt(reads.get('gap_compressed_identity_median'), 2)} %"]])
-        + "</div>" + _sequencing_html(d.get("sequencing") or {}, movie_use) + "</div>")  # type: ignore[arg-type]
+        + "</div>" + _sequencing_html(d.get("sequencing") or {}, movie_use) + "</div>"  # type: ignore[arg-type]
+        + _movies_html(d.get("sequencing") or {}, movie_use, reads))  # type: ignore[arg-type]
 
     # coverage
     ratios: dict[str, object] = cov.get("ratios", {})  # type: ignore[assignment]
@@ -2155,6 +2207,16 @@ def assembly_passes(digest: dict[str, object]) -> bool:
     return not any(str(f.get("code", "")).startswith("asm_") and f.get("severity") == "fail" for f in qc.get("flags", []))  # type: ignore[union-attr]
 
 
+def _input_yields(db: DB, sid: str, digest: dict[str, object]) -> None:
+    """`sequencing.inputs`: what the project recorded about the sample's read files, per movie (sp.input_yields). Like
+    `qc` it is set at every summary, from the project's database and not from a run's outputs, so it needs no new
+    digest."""
+    seq = digest.get("sequencing")
+    rec = db.get_sample(sid)
+    if isinstance(seq, dict) and rec is not None:
+        seq["inputs"] = sp.input_yields(rec.hifi_reads, rec.input_info)
+
+
 @dataclass
 class Collected:
     """The digests of the requested samples, fresh: reused from disk or rebuilt, QC re-evaluated, written back."""
@@ -2200,6 +2262,7 @@ def collect_digests(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str
 
         def keep(sid: str, digest: dict[str, object], i: int) -> None:
             digest["qc"] = qc_flags(digest, thr)
+            _input_yields(db, sid, digest)
             write_json(out_dir / f"{sid}.summary.json", digest)
             digests[sid] = digest
             meter.update(i, len(work), sid)
@@ -2216,6 +2279,7 @@ def collect_digests(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str
         if sid in to_build:
             continue   # written above
         digest["qc"] = qc_flags(digest, thr)  # thresholds may have changed since the digest was written
+        _input_yields(db, sid, digest)        # and `samples check` may have read the files again
         write_json(out_dir / f"{sid}.summary.json", digest)
     return Collected(digests=digests, sources=sources, rebuilt=to_build, skipped=skipped)
 

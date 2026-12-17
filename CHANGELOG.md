@@ -5,6 +5,41 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.3.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. Driver only: no workflow changes, nothing computes, no digest is
+built again. A project in the middle of a run need not be moved: the
+1.3.0 driver, called by its path, makes the pages of a 1.2.x project
+(guide chapter 10).
+
+**A sample's reads by use of a SMRT cell.** Where barcoded samples are
+spread over the uses of reusable cells, a sample's metrics mix the
+uses. Each registered read file is one movie, so one use of one cell,
+and the project already records each file's reads and bases; the pages
+follow them:
+
+- **Cohort page, "Sequencing batches": the uses compared.** Per use
+  the bases, what one sample got from one use of a cell, mean read
+  length and read quality, and for the same sample and cell the later
+  use over the first (the median over all such pairs).
+- **Sample page, Reads:** each movie with its run, cell and use, and
+  the reads, bases, share, mean read length and read quality the
+  sample got from it; the sample's share of bases by use.
+- **Explorer:** each member's share of bases from every use.
+- **Read quality per file** is sampled at registration from now on;
+  `ugc-wgw samples check` adds it to an existing project.
+
+Read counts are exact with a `.pbi` index beside the BAM and estimated
+from the file's size without; bases, read length and quality come from
+each file's first 1,000 reads and are estimates. The sample page sets
+the files' sum beside the count over the aligned reads.
+
+Also corrected: the notes of 1.2.2 said that in joint mode every
+sample but one would compute TRGT again after an upgrade. Joint mode
+without fail reads was never exposed (see 1.2.2 below, as corrected).
+
 ## 1.2.2
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
@@ -15,8 +50,10 @@ reference data container `GRCh38_GIABv3`; references and images as
 begin with a small step that is the same for every sample (the tandem
 repeat catalog). Runs that started together each computed it and went
 on with their own copy; the call cache kept one, and at the next
-version every other sample computed TRGT again (in standalone mode:
-phasing and everything after it), with the cohort stages behind it.
+version every other sample computed again what had read its copy: in
+standalone mode phasing and everything after it, in joint mode the
+fail-reads steps when fail reads are given. (Joint mode without fail
+reads replays either way; these notes first said otherwise.)
 `submit` now starts one run of such a stage and the others when that
 run has finished the shared step, so that they replay it. It costs the
 first minutes of a `submit`; `"one_first": false` turns it off. See

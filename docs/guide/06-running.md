@@ -89,8 +89,12 @@ Three stages begin with a small step that is the same for every sample:
 (`filter_trgt_catalog`). The call cache stores a step when it has
 finished, so runs that start together would each compute it and go on
 with their own copy, and at the next version all but one of them would
-compute again whatever read that copy (TRGT, phasing in standalone
-mode, and the cohort stages behind them).
+compute again whatever read that copy: in standalone mode phasing and
+everything after it, with the cohort stages behind; in joint mode the
+fail-reads steps of `upstream` and what follows them, when the sheet
+gives fail reads. (Joint mode without fail reads replays either way:
+nothing in `upstream` reads the step's files then, and `downstream`
+finds the catalog that `upstream` stored.)
 
 So since 1.2.2 `submit` starts **one** run of such a stage, waits until
 that run's log says the shared step has finished (a few minutes on a

@@ -147,9 +147,9 @@ since 1.2.1). No sample sheet column is needed for it. Three words:
   `RUNID` of a read group, written by SMRT Link 26 and later). It can
   hold several loads.
 - A **SMRT cell** has an id of its own (`SMRTCELLID`). A cell that is
-  used again keeps it and is started again a day or more later, within
-  the same instrument run: its movies in order are its first, second
-  and third **use**.
+  used again keeps it and is started again a day or more later, in the
+  same instrument run or in a later one: its movies in order are its
+  first, second and third **use**.
 
 What the section shows:
 
@@ -172,18 +172,51 @@ What the section shows:
 - **The SMRT cells**, when the read groups have their ids: each cell
   with its uses, the date and the members of each.
 
-Two limits. A use is counted among the movies this cohort holds: a
+**A sample's reads by use.** A barcoded sample is spread over the uses
+of its cells, and the per-sample metrics are those of all its reads
+together. What the project recorded about each read file when the
+sample was registered says how the reads divide: a file is one movie,
+so one use of one cell. Without any further computation the pages show
+
+- on the cohort page, **the uses compared**: per use the cells, the
+  bases of the cohort's members, **bases a sample and cell** (what one
+  sample got from one use of a cell, the mean), and for every sample
+  with reads from the first and from a later use of the same cell the
+  later over the first (the median over those pairs, with their
+  number): the one figure that does not depend on which samples of a
+  pool are in the cohort. Mean read length and read quality per use
+  are beside it. The loads table and the SMRT cells table carry the
+  bases too;
+- on the sample page, under Reads: each movie with its run, cell and
+  use, the reads, bases and share of the sample's bases it gave, the
+  mean read length and read quality, and the sample's share by use
+  ("use 1 36 %, use 2 34 %, use 3 30 %");
+- in the explorer: each member's share of bases from every use, and
+  its mean use weighted by bases, as metrics.
+
+How good the numbers are: a file's read count is exact when a `.pbi`
+index lies beside it and estimated from its size when not; its bases
+are the reads times the mean length of its **first 1,000 reads**, and
+its read quality is the median of those reads. The first reads of a
+file come from one edge of the cell, so the length and the quality
+are estimates; the sample page sets the files' sum beside the count
+over the sample's aligned reads, which shows how far off they are.
+The read quality is recorded from 1.3.0 on: for samples registered
+before, `ugc-wgw samples check` reads the files again (a second or
+two a file) and the next `summary` has it. No digest is built again
+for any of this.
+
+Three limits. A use is counted among the movies this cohort holds: a
 load whose samples are all in another project is not seen, and the
-count starts later for that cell. And a member's metrics are those of
-all its reads together: when a barcoded sample is spread over several
-uses, a difference between uses shows only as far as the members
-differ in their mix. The explorer page has each member's mean use as a
-metric for that.
+count starts later for that cell. A cell's bases are those of its
+samples in this cohort, not its output: reads without a barcode and
+samples outside the cohort are not counted. And a file that holds
+several movies (a merged BAM) cannot be divided: such a sample has no
+shares.
 
 A member sequenced on several loads is in each of them. A sample that
 entered as calls, or whose BAM has no read groups, is listed under the
-table. The sample page has the same facts for one sample, in its Reads
-section, with each movie's run, cell and use.
+table.
 
 ### Exploring: two metrics against each other
 

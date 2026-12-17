@@ -358,16 +358,20 @@ same inputs at every version, and the later stage replays.
   every sample prepares; a parent's reads in its own assembly and in
   its child's trio assembly), and the call cache kept one of them. At
   the next version the other runs are handed that one's files, and what
-  read their own copy computes once more: TRGT and the cohort stages
-  that read it in joint mode, phasing and what follows it in standalone
-  mode, a parent's assembly beside a trio. Since 1.2.2 `submit` lets
-  one sample go first through the catalog step (chapter 06), so a
-  cohort that starts on 1.2.2 or later replays in full. For samples
-  from before: `submit` a finished cohort after an upgrade only when
-  the release asks for it, or accept that once; `summary` and `export`
-  never compute. The trio case is not fixed: assemble the parents
-  before the child's trio assembly starts, or expect the parents'
-  assemblies to run again at the next version.
+  read their own copy computes once more. Who is touched:
+  **standalone mode** (phasing and everything after it, for all but one
+  of the samples that started together), **joint mode with fail
+  reads** (the fail-reads steps of `upstream` and what follows), and
+  **a parent assembled beside its child's trio assembly**. Joint mode
+  without fail reads is not: such a cohort replayed in full after an
+  upgrade (three genomes, every stage in under a minute). Since 1.2.2
+  `submit` lets one sample go first through the catalog step (chapter
+  06), so a cohort that starts on 1.2.2 or later replays in every
+  mode. For standalone samples from before: `submit` a finished cohort
+  after an upgrade only when the release asks for it, or accept that
+  once; `summary` and `export` never compute. The trio case is not
+  fixed: assemble the parents before the child's trio assembly starts,
+  or expect the parents' assemblies to run again at the next version.
 
 ## An install and the call cache (0.27.1)
 
@@ -495,6 +499,41 @@ image, which 1.2.0 does not add to).
   genome, `--jobs` for a large cohort). A cell that is used again
   shows as its first, second and third use (chapter 14, "Sequencing
   batches"). **No `submit` is needed:** install, then `summary`.
+
+## 1.3.0: a sample's reads by use of a cell
+
+Driver only: no workflow changes, nothing computes, no digest is built
+again. New on the pages (chapter 14, "Sequencing batches"): the uses of
+the SMRT cells compared, each movie's reads, bases and share on a
+sample's page, and the shares as explorer metrics, all from what the
+project recorded about each read file at registration.
+
+- **A project in the middle of a run does not have to be moved.**
+  Install 1.3.0 without `--activate` and call its driver by its path
+  for the pages; the project stays on its version, and so do the runs
+  that `submit` is still starting:
+
+  ```bash
+  bash install-bundle.sh --bundle ugc-pacbio-wgw-1.3.0-delta.tar --prefix <root>
+  W13=<root>/versions/1.3.0/code/bin/ugc-wgw
+  $W13 --project <project> summary --cohort C1 --mode joint --jobs 8
+  ```
+
+  The driver says `this driver is ugc-wgw 1.3.0; the project runs
+  1.2.2 and stays there` and reads the results of the project's own
+  version. Four commands work this way, the ones that start no run:
+  `summary`, `export`, `report` and `samples check`. Everything else
+  (`submit`, `status`, `samples add`, ...) is refused from another
+  version's driver, as before, and so are these four when the newer
+  driver's database layout differs from the project's (a release's
+  notes say so). Move the project (`upgrade`) when its runs have
+  finished.
+- **Read quality per file** is recorded from 1.3.0 on. For samples
+  registered before: `$W13 --project <project> samples check` reads
+  the head of every file again (a second or two a file) and the next
+  `summary` shows it. It can wait; without it the quality column is
+  empty and everything else is there.
+- **Where the numbers come from, and how exact they are:** chapter 14.
 
 ## When to re-initialise instead
 

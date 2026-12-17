@@ -224,7 +224,7 @@ class SamplesTest(unittest.TestCase):
         self.assertIn("warning: S2: 10 kb of HiFi bases", err)
         code, out, err = run_cli(["--project", proj, "samples", "check", "S2", "--tsv"])
         self.assertEqual(code, 0, err)
-        self.assertEqual(out.splitlines()[0], "sample_id\tkind\tfile\tsize\treads\tbases\tmovie\tstatus")
+        self.assertEqual(out.splitlines()[0], "sample_id\tkind\tfile\tsize\treads\tbases\tquality\tmovie\tstatus")
         self.assertEqual(len(out.splitlines()), 2)
         # the data changes under the project: check sees it, --stored shows what registration saw
         small = self.db.get_sample("S1").hifi_reads[1]

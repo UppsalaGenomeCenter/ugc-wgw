@@ -390,12 +390,27 @@ def installed_version_dir(code_dir: Path) -> Path | None:
     return None
 
 
-def check_engine_paths(cfg: "Config") -> str:
+def foreign_driver(cfg: "Config") -> str | None:
+    """This driver's version when it is not the project's (another installed version called by its path), else None."""
+    mine = driver_code_dir()
+    if cfg.code_dir.resolve() == mine:
+        return None
+    my_version = read_version(mine)
+    return my_version if my_version != read_version(cfg.code_dir) else None
+
+
+def check_engine_paths(cfg: "Config", *, pages: bool = False) -> str:
     """Refuse a project whose engine paths are not this driver's version: the WDLs are read from `code_dir`, the
     images from the `image_cache` of `miniwdl_cfg`, so a mix of versions fails late (a missing WDL, a registry pull
-    on a cluster without network). Returns the project's version. The remedy is `upgrade --install`."""
+    on a cluster without network). Returns the project's version. The remedy is `upgrade --install`.
+
+    `pages`: the command starts no run (summary, export, report, samples check). A driver of another version may then
+    work on the project: it reads the results the project's own version made and leaves the project where it is, so
+    that a project in the middle of a campaign gets a newer driver's pages without its later runs changing version."""
     version = read_version(cfg.code_dir)
     mine = driver_code_dir()
+    if pages and foreign_driver(cfg):
+        return version
     remedy = (f"move the project with `ugc-wgw --project {cfg.project_dir} upgrade --install <root>/current` (or "
               f"<root>/versions/<v>), or use the project's own driver, {cfg.code_dir / 'bin' / 'ugc-wgw'}")
     if cfg.code_dir.resolve() != mine:

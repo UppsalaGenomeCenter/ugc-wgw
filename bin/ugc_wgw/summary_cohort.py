@@ -201,7 +201,14 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
     names the metrics in which the load's median lies beyond the other loads' (median ± 3 scaled MADs over the loads
     of BATCH_MIN_MEMBERS members and more, from four such loads): a batch to look at, not a flag. A member
     sequenced on several loads is in each. `cells`: every SMRT cell with an id and its uses. Per instrument:
-    members and loads."""
+    members and loads.
+
+    Where the project has each member's read files per movie (`seq_inputs`: sp.input_yields), the reads are followed
+    through: every load and every use of a cell gets the bases, the mean read length and the read quality of the
+    cohort's members there; `by_use` compares the first, second and third uses over all cells; each member gets
+    `use_share` (its bases by use) and its `cell_use_mean` weighted by bases (`cell_use_weighted`). `by_use`: per use
+    the cells, the bases, `bases_per_sample` (what one sample got from one use of a cell, the mean over samples and
+    cells) and `ratio_first` over `pairs` (above)."""
     runs: dict[str, dict[str, object]] = {}
     instruments: dict[str, dict[str, object]] = {}
     without = []
@@ -211,6 +218,15 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
     kit_of = {str(c.get("cell_id")): str(c.get("cell_kit") or "") for c in records if c.get("cell_id")}
     run_of = sp.sequencing_runs(str(m) for r in present for m in r.get("movies") or [])  # type: ignore[union-attr]
     use_of = sp.cell_uses(cell_of)
+    # what each member's read files hold per movie
+    held: dict[str, dict[str, dict[str, object]]] = {}
+    for r in present:
+        files = [f for f in r.get("seq_inputs") or [] if isinstance(f, dict) and f.get("movie")]  # type: ignore[union-attr]
+        for movie in {str(f["movie"]) for f in files}:
+            pooled = sp.pool_yields(f for f in files if f["movie"] == movie)
+            if pooled:
+                held.setdefault(str(r["id"]), {})[movie] = pooled
+    movie_yield = {m: sp.pool_yields(h[m] for h in held.values() if m in h) for m in {m for h in held.values() for m in h}}
     for r in present:
         mine: list[str] = []
         for movie in r.get("movies") or []:  # type: ignore[union-attr]
@@ -220,6 +236,16 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
             r["runs"] = mine
         uses = [use_of[str(m)] for m in r.get("movies") or [] if str(m) in use_of]  # type: ignore[union-attr]
         r["cell_use_mean"] = round(sum(uses) / len(uses), 3) if uses else None
+        own = held.get(str(r["id"])) or {}
+        if uses and all(str(m) in own for m in r.get("movies") or [] if str(m) in use_of):  # type: ignore[union-attr]
+            by: dict[int, int] = {}
+            for m in own:
+                if m in use_of:
+                    by[use_of[m]] = by.get(use_of[m], 0) + int(own[m]["bases"])  # type: ignore[call-overload]
+            total = sum(by.values())
+            if total:
+                r["use_share"] = {str(u): round(b / total, 4) for u, b in sorted(by.items())}
+                r["cell_use_mean"], r["cell_use_weighted"] = round(sum(u * b for u, b in by.items()) / total, 3), True
         if not mine and not r.get("runs"):
             without.append(str(r["id"]))
             continue
@@ -239,6 +265,7 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
             vals = [float(by_id[m][key]) for m in b["members"] if by_id[m].get(key) is not None]  # type: ignore[union-attr, arg-type]
             meds[key] = statistics.median(vals) if vals else None
         out_runs.append({**b, "cells": sorted(b["cells"]), "n": len(b["members"]), "medians": meds, "odd": [],  # type: ignore[arg-type, call-overload]
+                         "held": sp.pool_yields(movie_yield[m] for m in b["cells"] if movie_yield.get(m)),  # type: ignore[union-attr, misc]
                          "cell_uses": [[cell_of[m], use_of[m]] for m in sorted(b["cells"]) if m in cell_of],  # type: ignore[arg-type]
                          "run_ids": sorted({run_ids[m] for m in b["cells"] if m in run_ids})})  # type: ignore[union-attr]
     for key in BATCH_METRICS:
@@ -258,10 +285,31 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
     for movie, cell in cell_of.items():
         c = cells.setdefault(cell, {"cell": cell, "kit": kit_of.get(cell, ""), "uses": []})
         c["uses"].append({"use": use_of[movie], "movie": movie, "run": by_run.get(movie), "date": _run_facts(sp.MOVIE_CELL.sub("", movie))["date"],  # type: ignore[union-attr]
-                          "members": len(members_of.get(movie, []))})
+                          "members": len(members_of.get(movie, [])), "held": movie_yield.get(movie)})
     for c in cells.values():
         c["uses"].sort(key=lambda u: u["use"])  # type: ignore[union-attr]
+    # the uses compared over all cells: what the cohort's members hold of the first, second and third loads
+    # A cell's bases here depend on how many of its samples are in the cohort, so the uses are compared within a
+    # sample: what one sample got from one use of a cell, and for the samples with reads from the first and from a
+    # later use of the same cell the later over the first (`ratio_first`, the median over those pairs).
+    by_use: list[dict[str, object]] = []
+    got: dict[tuple[str, str], dict[int, int]] = {}   # (member, cell) -> use -> bases
+    for member, own in held.items():
+        for m, y in own.items():
+            if m in use_of:
+                got.setdefault((member, cell_of[m]), {})[use_of[m]] = int(y["bases"])  # type: ignore[call-overload]
+    for use in sorted({u for u in use_of.values()}):
+        rows = [movie_yield[m] for m, u in use_of.items() if u == use and movie_yield.get(m)]
+        pooled = sp.pool_yields(rows)  # type: ignore[arg-type]
+        if pooled:
+            shares = [g[use] for g in got.values() if use in g]
+            ratios = [g[use] / g[1] for g in got.values() if use in g and g.get(1)]
+            by_use.append({"use": use, "cells": len(rows), **pooled, "samples": len(shares),
+                           "bases_per_sample": round(sum(shares) / len(shares)) if shares else None,
+                           "pairs": len(ratios) if use > 1 else None,
+                           "ratio_first": round(statistics.median(ratios), 4) if ratios and use > 1 else None})
     return {"available": bool(out_runs), "runs": out_runs, "without": without, "movie_use": use_of,
+            "by_use": by_use, "yield_members": len(held), "yield_exact": all(bool(y and y.get("reads_exact")) for y in movie_yield.values()),
             "cells": sorted(cells.values(), key=lambda c: (str(c["uses"][0]["date"]), str(c["cell"]))),  # type: ignore[index]
             "instruments": [{**i, "runs": len(i["runs"])} for i in sorted(instruments.values(), key=lambda i: str(i["instrument"]))]}  # type: ignore[arg-type]
 
@@ -291,8 +339,13 @@ def _batches_html(block: dict[str, object], present: list[dict[str, object]], di
         return Raw("<br>".join(f'<span class="nw">{_esc(cell)} ({_esc(use)})</span>' for cell, use in b.get("cell_uses") or []))  # type: ignore[union-attr, misc]
 
     have_ids = any(b.get("run_ids") for b in runs)
+    have_yield = bool(block.get("yield_members"))
+
+    def gb(y: object) -> object:
+        return Raw(f'<span data-v="{int(y["bases"])}">{int(y["bases"]) / 1e9:.1f}</span>') if isinstance(y, dict) and y.get("bases") else ""  # type: ignore[call-overload]
+
     rows = [[Raw(f'<span class="nw">{_esc(b.get("date") or "–")}</span>'), b["run"]] + ([", ".join(b.get("run_ids") or [])] if have_ids else [])  # type: ignore[arg-type]
-            + ([] if have_ids else [b["instrument"]]) + [len(b.get("cells") or []), b["n"]]  # type: ignore[arg-type]
+            + ([] if have_ids else [b["instrument"]]) + [len(b.get("cells") or []), b["n"]] + ([gb(b.get("held"))] if have_yield else [])  # type: ignore[arg-type]
             + ([uses(b)] if have_cells else []) + [med(b, k) for k in BATCH_METRICS]
             + [Raw(f'<div class="who"><button type="button" class="dl mark" data-ids="{_esc(" ".join(b["members"]))}">mark</button> '  # type: ignore[arg-type]
                    + ", ".join(str(link(x)) for x in b["members"][:12]) + (f" and {b['n'] - 12} more" if b["n"] > 12 else "") + "</div>")]  # type: ignore[index, operator]
@@ -317,13 +370,14 @@ def _batches_html(block: dict[str, object], present: list[dict[str, object]], di
             + f'<div class="grid">{charts}</div>'
             + "<h3>Loads</h3>"
             + big_table(["date", "load (its first movie)"] + (["instrument run"] if have_ids else ["instrument"]) + ["cells", "members"]
+                        + (["bases (Gb)"] if have_yield else [])
                         + (["SMRT cell (use)"] if have_cells else [])
                         + ["median " + labels[k][0] for k in BATCH_METRICS] + ["who"], rows, what=f"{len(runs)} loads")
             + (f"<p class='small muted'>A median in orange lies beyond the other loads' medians (median ± 3 scaled MADs over the loads with "
                f"{BATCH_MIN_MEMBERS} members or more, from four such loads): a batch to look at, not a flag.</p>")
             + ("<h3>Instruments</h3>" + _table(["instrument", "members", "loads"], [[i["instrument"], i["members"], i["runs"]] for i in instruments], cls="")
                if len(instruments) > 1 else "")
-            + (_cells_html(block.get("cells") or []) if have_cells else "")  # type: ignore[arg-type]
+            + (_cells_html(block.get("cells") or [], block) if have_cells else "")  # type: ignore[arg-type]
             + (f"<p class='small muted'>Without read groups (an input that came as calls, or a header without them): {', '.join(_esc(x) for x in without[:30])}"
                + (f" and {len(without) - 30} more" if len(without) > 30 else "") + ".</p>" if without else ""))
 
@@ -344,7 +398,14 @@ def explorer_data(d: dict[str, object]) -> dict[str, object]:
                             "v": [values.get(m) for m in ids]})
     use_mean = [r.get("cell_use_mean") for r in present]
     if sum(1 for v in use_mean if v is not None) >= 2:
-        metrics.append({"key": "cell_use_mean", "label": "mean use of the member's SMRT cells", "digits": 2, "unit": "", "v": use_mean})
+        weighted = any(r.get("cell_use_weighted") for r in present)
+        metrics.append({"key": "cell_use_mean", "label": "mean use of the member's bases" if weighted else "mean use of the member's SMRT cells",
+                        "digits": 2, "unit": "", "v": use_mean})
+    for use in sorted({u for r in present for u in (r.get("use_share") or {})}):  # type: ignore[union-attr]
+        share = [round(100 * float(r["use_share"][use]), 2) if use in (r.get("use_share") or {}) else (0.0 if r.get("use_share") else None)  # type: ignore[index, operator]
+                 for r in present]
+        if sum(1 for v in share if v is not None) >= 2:
+            metrics.append({"key": f"use_share_{use}", "label": f"bases from use {use} of a SMRT cell (%)", "digits": 1, "unit": "%", "v": share})
     ancestry: dict[str, str] = ((d.get("callsets") or {}).get("cohort_qc") or {}).get("ancestry") or {}  # type: ignore[union-attr, assignment]
     groups: list[dict[str, object]] = [
         {"key": "status", "label": "QC status", "v": [str(r.get("qc_status") or "") for r in present]},
@@ -388,19 +449,49 @@ def render_explorer(d: dict[str, object], *, project_name: str) -> str:
                  before_script=data_block)
 
 
-def _cells_html(cells: list[dict[str, object]]) -> str:
-    """The SMRT cells by their own id: a cell that is loaded again keeps it, so its movies in order are its uses."""
+def _cells_html(cells: list[dict[str, object]], block: dict[str, object] | None = None) -> str:
+    """The SMRT cells by their own id: a cell that is loaded again keeps it, so its movies in order are its uses; and,
+    where the project has the members' read files per movie, the uses compared."""
     n_uses = max((len(c["uses"]) for c in cells), default=0)  # type: ignore[arg-type]
     reused = sum(1 for c in cells if len(c["uses"]) > 1)  # type: ignore[arg-type]
+    by_use: list[dict[str, object]] = (block or {}).get("by_use") or []  # type: ignore[assignment]
 
     def use(c: dict[str, object], n: int) -> object:
         u = next((u for u in c["uses"] if u["use"] == n), None)  # type: ignore[union-attr, index]
-        return Raw(f'<span class="nw">{_esc(u["date"])}</span> · {_esc(u["members"])} member{"s" if u["members"] != 1 else ""}') if u else ""
+        if not u:
+            return ""
+        y = u.get("held")
+        return Raw(f'<span class="nw">{_esc(u["date"])}</span> · {_esc(u["members"])} member{"s" if u["members"] != 1 else ""}'
+                   + (f' · <span class="nw">{int(y["bases"]) / 1e9:.1f} Gb</span>' if y else ""))
+
+    compared = ""
+    if by_use:
+        def ratio(u: dict[str, object]) -> str:
+            if u["use"] == 1:
+                return "–"
+            return f"{100 * float(u['ratio_first']):.0f} % ({u['pairs']})" if u.get("ratio_first") is not None else "no sample with both"  # type: ignore[arg-type]
+
+        compared = ("<h3>The uses compared</h3>"
+                    + _table(["use", "cells", "bases in all (Gb)", "bases a sample and cell (Gb)", "same sample and cell, against its first use (pairs)",
+                              "mean read length", "read quality"],
+                             [[u["use"], u["cells"], f"{int(u['bases']) / 1e9:.1f}",  # type: ignore[call-overload]
+                               f"{int(u['bases_per_sample']) / 1e9:.2f}" if u.get("bases_per_sample") else "–", ratio(u),  # type: ignore[call-overload]
+                               sv.fmt(u["mean_read_length"]), sv.fmt(u.get("quality"), 1)] for u in by_use], cls="")
+                    + f"<p class='small muted'>What the read files of this cohort's members hold, from the project's record of {_esc((block or {}).get('yield_members'))} "
+                      "members' inputs. Reads that belong to nobody here (a sample of the pool that is not in the cohort, reads without a barcode) are not counted, "
+                      "so a cell's bases are those of its samples in this cohort and not its output, and the uses are compared within a sample: "
+                      "<b>bases a sample and cell</b> is what one sample got from one use of a cell (the mean), and the next column takes every sample with reads "
+                      "from the first and from this use of the same cell and gives the later over the first, the median over those pairs. "
+                      "The read count of a file is "
+                    + ("exact (from its index)" if (block or {}).get("yield_exact") else "exact where a .pbi index lies beside it and estimated from its size where not")
+                    + "; the bases are the reads times the mean length of the file's first 1,000 reads, and the read quality is the median of those reads "
+                      "(<code>ugc-wgw samples check</code> reads the files again). The explorer has each member's share of bases from every use as a metric.</p>")
 
     return ("<h3>SMRT cells</h3>"
             + big_table(["SMRT cell", "kit", "uses seen"] + [f"use {n}" for n in range(1, n_uses + 1)],
                         [[c["cell"], c.get("kit") or "–", len(c["uses"])] + [use(c, n) for n in range(1, n_uses + 1)] for c in cells],  # type: ignore[arg-type]
                         what=f"{len(cells)} SMRT cells")
+            + compared
             + f"<p class='small muted'>{len(cells)} cells by the id in the read groups (written by SMRT Link 26 and later), {reused} of them loaded more than "
               "once. A use is counted among the movies this cohort holds: a load whose samples are all elsewhere is not seen, and the count starts later for it. "
               "A member's metrics are those of all its reads together: when a sample's reads come from several uses, a difference between uses shows "
@@ -1306,7 +1397,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
         seq: dict[str, list[str]] = m.get("sequencing") or {}  # type: ignore[assignment]
         row.update({"runs": list(seq.get("runs") or []), "run_date": (seq.get("dates") or [None])[0], "instrument": ", ".join(seq.get("instruments") or []),
                     "movies": list(seq.get("movies") or []), "chemistry": ", ".join(seq.get("chemistry") or []),
-                    "seq_cells": list(seq.get("cells") or [])})
+                    "seq_cells": list(seq.get("cells") or []), "seq_inputs": list(seq.get("inputs") or [])})
         row["kivvi_kiv2_cn"] = _num((kivvi.get("kiv2") or {}).get("allele_cn"))
         row["kivvi_d4z4_cn"] = _num((kivvi.get("d4z4") or {}).get("allele_cn"))
         para = targeted.get("paraphase", {}) if isinstance(targeted.get("paraphase"), dict) else {}

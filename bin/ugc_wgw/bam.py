@@ -11,6 +11,8 @@ into errors and warnings, and `preflight.py` repeats the cheap part before a run
 from __future__ import annotations
 
 import gzip
+import math
+import statistics
 import struct
 import zlib
 from dataclasses import asdict, dataclass, field
@@ -43,6 +45,7 @@ class BamInfo:
     bases: int = 0                 # exact only when the whole file was read; else estimated
     reads_exact: bool = False
     pbi: bool = False
+    quality_sampled: float | None = None   # median read quality (Phred, from the rq tag) of the sampled records, when they carry it
     problems: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -184,8 +187,49 @@ def read_group_lines(path: Path) -> list[dict[str, str]]:
     return out
 
 
-def _records(fh: _Stream, limit: int) -> tuple[int, int]:
-    """Read up to `limit` alignment records: (records, bases)."""
+_AUX_SIZE = {b"A": 1, b"c": 1, b"C": 1, b"s": 2, b"S": 2, b"i": 4, b"I": 4, b"f": 4}
+QUALITY_CAP = 60.0   # Phred of a read whose predicted accuracy is 1
+
+
+def _aux_float(rec: bytes, start: int, tag: bytes) -> float | None:
+    """The value of a float tag (`rq:f`) among a record's optional fields, which begin at `start`; None when the
+    record has no such tag or the fields cannot be walked."""
+    i, n = start, len(rec)
+    while i + 3 <= n:
+        name, typ = rec[i:i + 2], rec[i + 2:i + 3]
+        i += 3
+        if typ in (b"Z", b"H"):
+            end = rec.find(b"\0", i)
+            if end < 0:
+                return None
+            i = end + 1
+            continue
+        if typ == b"B":
+            if i + 5 > n:
+                return None
+            size = _AUX_SIZE.get(rec[i:i + 1])
+            count, = struct.unpack("<i", rec[i + 1:i + 5])
+            if size is None or count < 0:
+                return None
+            i += 5 + size * count
+            continue
+        size = _AUX_SIZE.get(typ)
+        if size is None or i + size > n:
+            return None
+        if name == tag and typ == b"f":
+            return float(struct.unpack("<f", rec[i:i + 4])[0])
+        i += size
+    return None
+
+
+def phred(accuracy: float) -> float:
+    """A read's predicted accuracy (the rq tag) as Phred, capped at QUALITY_CAP."""
+    return QUALITY_CAP if accuracy >= 1.0 else min(QUALITY_CAP, -10.0 * math.log10(1.0 - accuracy))
+
+
+def _records(fh: _Stream, limit: int, qualities: list[float] | None = None) -> tuple[int, int]:
+    """Read up to `limit` alignment records: (records, bases). `qualities` collects the Phred of each record's rq tag
+    (PacBio's predicted read accuracy), for the records that have one."""
     n = bases = 0
     while n < limit:
         head = fh.read(4)
@@ -202,6 +246,11 @@ def _records(fh: _Stream, limit: int) -> tuple[int, int]:
         l_seq, = struct.unpack("<i", rec[16:20])
         n += 1
         bases += max(l_seq, 0)
+        if qualities is not None and l_seq >= 0:
+            n_cigar, = struct.unpack("<H", rec[12:14])
+            rq = _aux_float(rec, 32 + rec[8] + 4 * n_cigar + (l_seq + 1) // 2 + l_seq, b"rq")
+            if rq is not None and 0.0 <= rq <= 1.0:
+                qualities.append(phred(rq))
     return n, bases
 
 
@@ -221,6 +270,7 @@ def inspect(path: Path, *, sample_records: int = SAMPLE_RECORDS) -> BamInfo:
     if not info.eof_ok:
         info.problems.append("truncated: the BGZF end-of-file marker is missing (incomplete copy?)")
     rgs: list[list[str]] = []
+    qualities: list[float] = []
     n = bases = 0
     at_end = False
     consumed = 0.0
@@ -237,7 +287,7 @@ def inspect(path: Path, *, sample_records: int = SAMPLE_RECORDS) -> BamInfo:
                         info.movies.append(f[3:])
                     elif f.startswith("SM:") and f[3:] not in info.samples:
                         info.samples.append(f[3:])
-            n, bases = _records(fh, sample_records)
+            n, bases = _records(fh, sample_records, qualities)
             consumed = fh.consumed
             at_end = n < sample_records or fh.at_end()
     except (OSError, EOFError, zlib.error, ValueError, struct.error) as exc:
@@ -246,6 +296,8 @@ def inspect(path: Path, *, sample_records: int = SAMPLE_RECORDS) -> BamInfo:
         elif n == 0 and not rgs:
             return info
     info.records_sampled, info.bases_sampled = n, bases
+    if len(qualities) >= max(1, n // 2):   # the reads carry it (HiFi reads do): the median of the sample
+        info.quality_sampled = round(statistics.median(qualities), 1)
     if info.problems:
         return info
     if n == 0:

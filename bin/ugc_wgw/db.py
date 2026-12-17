@@ -231,6 +231,22 @@ class DB:
             self.conn.close()
             raise
 
+    @staticmethod
+    def stored_schema(path: Path) -> int | None:
+        """The schema version a database file holds, read without opening it for writing (so without migrating
+        it); None when there is no file or no version in it."""
+        if not Path(path).is_file():
+            return None
+        try:
+            conn = sqlite3.connect(f"file:{Path(path)}?mode=ro", uri=True, timeout=30)
+            try:
+                row = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").fetchone()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return None
+        return int(row[0]) if row else None
+
     def _migrate(self) -> None:
         """Bring an older file to SCHEMA_VERSION (single transaction); refuse a newer one."""
         with self.tx() as c:

@@ -87,8 +87,10 @@ def bgzf_block(payload: bytes) -> bytes:
 
 
 def bam_bytes(*, reads: int = 10, read_len: int = 1000, movie: str = "m84000_240101_000000_s1", sample: str = "S",
-              aligned: bool = False, header_only: bool = False, read_group: bool = True) -> bytes:
-    """A small, valid uBAM (BGZF blocks + EOF marker) with `reads` unmapped records of `read_len` bases."""
+              aligned: bool = False, header_only: bool = False, read_group: bool = True, rq: float | None = None) -> bytes:
+    """A small, valid uBAM (BGZF blocks + EOF marker) with `reads` unmapped records of `read_len` bases; with `rq`
+    every record carries that predicted accuracy as PacBio writes it (an `rq:f` tag, here behind a string tag and a
+    byte array, as in a HiFi BAM with kinetics)."""
     header = "@HD\tVN:1.6\tSO:unknown\n"
     if read_group:
         header += f"@RG\tID:rg1\tPL:PACBIO\tPU:{movie}\tSM:{sample}\n"
@@ -106,6 +108,8 @@ def bam_bytes(*, reads: int = 10, read_len: int = 1000, movie: str = "m84000_240
             # refID pos l_read_name mapq bin n_cigar_op flag l_seq next_refID next_pos tlen
             core = struct.pack("<iiBBHHHIiii", -1, -1, len(qname), 255, 4680, 0, 4, read_len, -1, -1, 0)
             rec = core + qname + seq + qual
+            if rq is not None:
+                rec += b"RGZrg1\0" + b"fiBC" + struct.pack("<i", 3) + bytes(3) + b"npi" + struct.pack("<i", 12) + b"rqf" + struct.pack("<f", rq)
             parts.append(struct.pack("<i", len(rec)) + rec)
     data = b"".join(parts)
     out = b"".join(bgzf_block(data[i:i + 65280]) for i in range(0, len(data), 65280))

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import cohorts, config, engine, escalate, export, manifest, progress, report, resources, samples, stage_inputs, summary, usage
 from .log import LOGGER
-from .db import DB
+from .db import DB, SCHEMA_VERSION
 from .log import Events, setup_logging
 from .plan import Selection, check_rerun, compute, rerun_followups
 from .reconcile import reconcile
@@ -295,10 +295,21 @@ def _price_args(s: argparse.ArgumentParser) -> None:
                    help="core-hours charged: allocated CPUs (what SLURM gave) or requested (what a cloud would be sized to)")
 
 
-def _open(a: argparse.Namespace) -> tuple[config.Config, DB, Events, str]:
+def _open(a: argparse.Namespace, *, pages: bool = False) -> tuple[config.Config, DB, Events, str]:
+    """`pages`: the command starts no run, so a driver of another version may make it for the project (`a.foreign`
+    is then that driver's version): only when the project's database is of this driver's schema, since opening it
+    would otherwise migrate it and the project's own driver could not read it any more."""
     cfg = config.load(Path(a.project))
     setup_logging(cfg.logs_dir, a.verbose, a.color)
-    version = config.check_engine_paths(cfg)   # this driver's version, one installed version for every engine path
+    version = config.check_engine_paths(cfg, pages=pages)   # this driver's version, one installed version for every engine path
+    a.foreign = config.foreign_driver(cfg) if pages else None
+    if a.foreign:
+        stored = DB.stored_schema(cfg.db_path)
+        if stored is not None and stored != SCHEMA_VERSION:
+            raise UgcError(f"this driver is ugc-wgw {a.foreign} and the project runs {version}, whose database is schema {stored} "
+                           f"(this driver's is {SCHEMA_VERSION}): it cannot make the project's pages without changing the "
+                           f"project. Move the project with `ugc-wgw --project {cfg.project_dir} upgrade --install <root>/versions/<v>`")
+        diag(f"this driver is ugc-wgw {a.foreign}; the project runs {version} and stays there: reading the results of {version}")
     db = DB(cfg.db_path)
     for v in db.migrated:
         diag(f"migrated {cfg.db_path} to schema {v}")
@@ -392,7 +403,7 @@ def cmd_init(a: argparse.Namespace) -> int:
 
 
 def cmd_samples(a: argparse.Namespace) -> int:
-    cfg, db, events, version = _open(a)
+    cfg, db, events, version = _open(a, pages=a.samples_command == "check")
     try:
         if a.samples_command == "add":
             meter = Meter("inspecting read files") if not (a.no_check or a.no_inspect) else None
@@ -655,10 +666,11 @@ def cmd_progress(a: argparse.Namespace) -> int:
 
 
 def cmd_report(a: argparse.Namespace) -> int:
-    cfg, db, events, version = _open(a)
+    cfg, db, events, version = _open(a, pages=True)
     try:
         code = manifest.load_code_info(cfg.code_dir)
-        reconcile(cfg, db, events, code, {})
+        if not a.foreign:   # settling lost runs is the project's own driver's
+            reconcile(cfg, db, events, code, {})
         if a.cohort and db.get_cohort(a.cohort) is None:
             raise UgcError(f"unknown cohort {a.cohort}")
         text = report.build(cfg, db, code, ugc_wgw_version=None if a.any_version else version, mode=a.mode,
@@ -674,10 +686,11 @@ def cmd_report(a: argparse.Namespace) -> int:
 
 
 def cmd_summary(a: argparse.Namespace) -> int:
-    cfg, db, events, version = _open(a)
+    cfg, db, events, version = _open(a, pages=True)
     try:
         code = manifest.load_code_info(cfg.code_dir)
-        reconcile(cfg, db, events, code, {})
+        if not a.foreign:
+            reconcile(cfg, db, events, code, {})
         sel = _selection(a)
         thr = summary.thresholds_for(cfg, a.threshold)
         out_dir = Path(a.out_dir) if a.out_dir else cfg.results_dir / "reports" / "summary"
@@ -695,10 +708,11 @@ def cmd_summary(a: argparse.Namespace) -> int:
 
 
 def cmd_export(a: argparse.Namespace) -> int:
-    cfg, db, events, version = _open(a)
+    cfg, db, events, version = _open(a, pages=True)
     try:
         code = manifest.load_code_info(cfg.code_dir)
-        reconcile(cfg, db, events, code, {})
+        if not a.foreign:
+            reconcile(cfg, db, events, code, {})
         thr = summary.thresholds_for(cfg, a.threshold)
         domains = export.parse_domains(a.domains)
         res = export.build(cfg, db, code, cohort_id=a.cohort, domains=domains, strata=a.strata, out_dir=Path(a.out) if a.out else None,

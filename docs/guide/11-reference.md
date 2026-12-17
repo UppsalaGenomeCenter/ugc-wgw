@@ -300,6 +300,7 @@ SIGINT or SIGTERM.
 | `resource_retry_factor` | `2.0` | The multiplier per escalation. |
 | `learn_resources` | `true` | Remember an escalated task's working request in `.ugc-wgw/learned_resources.json` and start it there in the project's later runs. |
 | `cancel_orphans` | `true` | Run `scancel` on the SLURM jobs of runs settled as `driver_lost` or killed after the stop grace. |
+| `one_first` | `true` | `submit` starts one run of `singleton`, `upstream` or `downstream`, and the others when that run has finished the step every sample shares, so that the step is in the call cache once (chapter 06, "One sample goes first"). |
 | `lease_seconds` | `900` | A lease older than this is expired; a driver on another host may then take the project. |
 | `progress_interval` | `300` | Seconds between progress summaries in the log while `submit` runs (also logged when the counts change); `0` disables. |
 | `stage_inputs` | `{}` | `{"<stage>": {"<input>": value}}`; `ugc_wgw_<stage>` also accepted and wins. `ugc-wgw stage-inputs` lists every input and checks these. |
@@ -404,7 +405,8 @@ reported in `error.json` (`CommandFailed` and others). Failure kinds:
 `submit.stop`, `run.created`, `run.preflight`, `run.submitted`,
 `run.running`, `run.blocked`, `run.auto_retry`, `run.rerun`,
 `run.terminating`, `run.success`, `run.failed`, `run.cancelled`,
-`run.reconciled`, `run.scancel`, `run.accounting`, `submit.progress`.
+`run.reconciled`, `run.scancel`, `run.accounting`, `submit.progress`,
+`submit.one_first`, `submit.one_first_passed`.
 miniwdl log lines the report reads: `runtime.cpu adjusted to host limit`
 (a site cap), `ugc-wgw resource policy applied` (a policy row) and
 `ugc-wgw gpu request` (the gres of a GPU task).

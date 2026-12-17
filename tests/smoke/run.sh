@@ -486,6 +486,10 @@ cmd_all() {  # cmd_all [standalone] [joint] [assembly] [graph_gt]: the named pha
     cmd_check cohort_graph_gt SMOKE || fails=$((fails + 1))
     graph_gt_numbers || fails=$((fails + 1))
   fi
+  # no task computed by two runs with the same inputs (a call that is not named in StageSpec.shared_calls would
+  # compute again behind all runs but one at the next version); only a first run at a version computes anything
+  local version; version=$(cat "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["code_dir"])' "$project/.ugc-wgw/config.json")/VERSION")
+  python3 "$here/shared-calls.py" "$results" "$version" >&2 || fails=$((fails + 1))
   log "phases [${want# }] done in $(( $(date +%s) - t0 )) s; $fails check(s) failed"
   cmd_report || true
   [ "$fails" -eq 0 ]

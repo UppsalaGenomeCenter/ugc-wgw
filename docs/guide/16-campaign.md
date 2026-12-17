@@ -81,7 +81,10 @@ genotyped in all members.
 1. **Read-based track first**, in waves if the queue is shared:
    `submit --mode joint --cohort C1 --max-inflight N` (chapter 06). It
    is where a swapped, contaminated or related sample is found
-   (`cohort_qc`), before 230 core-hours are spent assembling it.
+   (`cohort_qc`), before 230 core-hours are spent assembling it. One
+   sample goes first through a small step every sample shares and the
+   others follow when it has passed (chapter 06): expect a single run
+   in the first minutes of `upstream` and of `downstream`.
 2. **Look at the flags** (chapter 13) and settle the member list. A
    cohort is frozen: a member taken out makes a new cohort ID.
 3. **Rank** (`ugc-wgw cohort rank C1`, chapter 06) and assemble in rank

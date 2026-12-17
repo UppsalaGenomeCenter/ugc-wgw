@@ -81,6 +81,37 @@ so 40 runs in flight means several hundred jobs. Choose `--max-inflight` from
 the partition's limits and the storage's appetite for concurrent 30 GB BAM
 writes, not from CPU counts.
 
+### One sample goes first
+
+Three stages begin with a small step that is the same for every sample:
+`singleton` and `upstream` prepare the tandem repeat catalog
+(`process_trgt_catalog`), `downstream` filters it
+(`filter_trgt_catalog`). The call cache stores a step when it has
+finished, so runs that start together would each compute it and go on
+with their own copy, and at the next version all but one of them would
+compute again whatever read that copy (TRGT, phasing in standalone
+mode, and the cohort stages behind them).
+
+So since 1.2.2 `submit` starts **one** run of such a stage, waits until
+that run's log says the shared step has finished (a few minutes on a
+busy queue: one small job), and then starts the others, which replay
+the step from the cache. The log shows it:
+
+```text
+submit.one_first stage=upstream subject=S1 calls=['process_trgt_catalog'] waiting=39 ...
+submit.one_first_passed stage=upstream subject=S1 reason=the shared steps are in the call cache
+```
+
+- It happens once per `submit` and stage. When the step is in the
+  cache already, the first run replays it in seconds and nobody waits
+  for longer than one poll interval.
+- If the first run fails before the step has finished, the next sample
+  goes first in its place.
+- `"one_first": false` in `config.json` turns it off (chapter 11).
+- It protects the runs that start from now on. Samples whose first
+  runs began together under an earlier release keep their copies:
+  chapter 10, "A stage run again after an upgrade".
+
 ## Selecting work
 
 | Selector | Effect |

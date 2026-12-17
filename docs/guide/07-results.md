@@ -556,6 +556,8 @@ Events: `sample.added`, `sample.warning`, `sample.input_dropped` (a read
 file `samples add --drop-empty` left out), `sample.removed`,
 `cohort.frozen`, `submit.start`, `submit.stop`, `submit.progress` (the
 progress summary, when the counts change or `progress_interval` elapses),
+`submit.one_first` and `submit.one_first_passed` (one run of a stage
+goes first through the step every sample shares; chapter 06),
 `run.created`, `run.preflight` (the raw read files checked just before
 launch, with their number), `run.submitted` (with the command line),
 `run.running`, `run.blocked`, `run.auto_retry`, `run.rerun`, `run.terminating`,

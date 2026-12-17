@@ -353,16 +353,21 @@ same inputs at every version, and the later stage replays.
   its own names) but changes what "earliest" is, so the stages behind
   it are computed once more the next time they run. Keep a stage's
   first run for as long as you want later stages to replay.
-- **A known limit (found at 1.2.1, not fixed):** runs that started
-  together for the first time each computed the steps they share (the
-  repeat catalog that every sample prepares; a parent's reads in its
-  own assembly and in its child's trio assembly), and the call cache
-  kept one of them. At the next version the other runs are handed that
-  one's files, and what read their own copy computes once more: in the
-  release test, phasing and what follows it for one standalone sample,
-  and one parent's assembly. So after an upgrade, `submit` a finished
-  cohort only when the release asks for it; `summary` and `export`
-  never compute.
+- **Runs that started together under 1.2.1 or earlier.** Until 1.2.2
+  such runs each computed the steps they share (the repeat catalog that
+  every sample prepares; a parent's reads in its own assembly and in
+  its child's trio assembly), and the call cache kept one of them. At
+  the next version the other runs are handed that one's files, and what
+  read their own copy computes once more: TRGT and the cohort stages
+  that read it in joint mode, phasing and what follows it in standalone
+  mode, a parent's assembly beside a trio. Since 1.2.2 `submit` lets
+  one sample go first through the catalog step (chapter 06), so a
+  cohort that starts on 1.2.2 or later replays in full. For samples
+  from before: `submit` a finished cohort after an upgrade only when
+  the release asks for it, or accept that once; `summary` and `export`
+  never compute. The trio case is not fixed: assemble the parents
+  before the child's trio assembly starts, or expect the parents'
+  assemblies to run again at the next version.
 
 ## An install and the call cache (0.27.1)
 

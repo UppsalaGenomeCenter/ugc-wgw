@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import IO
 
-from . import accounting, engine, escalate, failures, inputs, layout, manifest, preflight, progress, resources, slurm
+from . import accounting, engine, escalate, failures, inputs, layout, manifest, onefirst, preflight, progress, resources, slurm
 from . import lease as lease_mod
 from .config import GPU_MODES, Config
 from .db import DB, RunRecord
@@ -178,6 +178,8 @@ class Submitter:
         self.launched = 0
         self.blocked_reported: set[str] = set()
         self.rerun_started: set[tuple[str, str, str]] = set()  # --rerun: subjects that have their new attempt
+        self.shared_ready: set[str] = set()    # stages whose shared calls a run of this session has passed (onefirst.py)
+        self.shared_waiting: set[str] = set()  # stages whose other runs are being held, reported once
 
     # ---- run creation -----------------------------------------------------
 
@@ -255,6 +257,38 @@ class Submitter:
         self.launched += 1
         return Child(run, proc)
 
+    # ---- one run first ----------------------------------------------------
+
+    def _passed_shared(self, run: RunRecord) -> bool:
+        return onefirst.passed(layout.run_files(run.run_path).workflow_log_json, namespace(run.stage), stage_spec(run.stage).shared_calls)
+
+    def _release(self, stage: str, run: RunRecord, why: str) -> None:
+        self.shared_ready.add(stage)
+        if stage in self.shared_waiting:
+            self.shared_waiting.discard(stage)
+            self.events.emit("submit.one_first_passed", stage=stage, subject=run.subject_id, run_id=run.run_id, reason=why)
+
+    def _may_start(self, cand: Candidate, waiting: int) -> bool:
+        """False while a run of the candidate's stage is still on the steps every sample shares: the candidate waits
+        for them to be in the call cache. The first run of such a stage in a session starts at once."""
+        calls = stage_spec(cand.stage).shared_calls
+        if not calls or not self.cfg.one_first or cand.stage in self.shared_ready:
+            return True
+        ahead = [c.run for c in self.children.values() if c.run.stage == cand.stage]
+        if not ahead:
+            return True
+        for run in ahead:
+            if self._passed_shared(run):
+                self._release(cand.stage, run, "the shared steps are in the call cache")
+                return True
+        if cand.stage not in self.shared_waiting:
+            self.shared_waiting.add(cand.stage)
+            self.events.emit("submit.one_first", stage=cand.stage, subject=ahead[0].subject_id, run_id=ahead[0].run_id,
+                             calls=list(calls), waiting=waiting,
+                             reason=f"{ahead[0].subject_id} goes first through {', '.join(calls)}; the other runs of {cand.stage} "
+                                    "start when it has passed, and replay it")
+        return False
+
     # ---- polling ----------------------------------------------------------
 
     def _launch_wave(self) -> Plan:
@@ -265,8 +299,12 @@ class Submitter:
             if key not in self.blocked_reported:
                 self.blocked_reported.add(key)
                 self.events.emit("run.blocked", subject=b.candidate.subject_id, stage=b.candidate.stage, reason=b.reason)
+        held: list[Candidate] = []
         while len(self.children) < self.max_inflight and plan.runnable and not self.stop:
             cand = plan.runnable.pop(0)
+            if not self._may_start(cand, 1 + len(held) + sum(1 for c in plan.runnable if c.stage == cand.stage)):
+                held.append(cand)
+                continue
             if cand.rerun_of:
                 self.events.emit("run.rerun", subject=cand.subject_id, stage=cand.stage, reason=cand.note)
             elif cand.note:
@@ -284,6 +322,7 @@ class Submitter:
                 continue
             self.children[run.run_id] = child
             plan.active.append(run)  # keep the plan's accounting right for report_progress
+        plan.runnable[:0] = held     # still runnable: they start when the run ahead has passed the shared steps
         return plan
 
     def report_progress(self, plan: Plan, *, force: bool = False) -> None:
@@ -319,6 +358,8 @@ class Submitter:
             status = finalize_run(self.cfg, self.db, self.events, self.code, self.engine_info, run, result,
                                   status_override="cancelled" if child.signalled else None)
             key = (run.subject_type, run.subject_id, run.stage)
+            if stage_spec(run.stage).shared_calls and run.stage not in self.shared_ready and (status == "success" or self._passed_shared(run)):
+                self._release(run.stage, run, "the run ahead has ended")
             if status != "success":
                 self.failures += 1
                 self.failed_subjects.add(key)

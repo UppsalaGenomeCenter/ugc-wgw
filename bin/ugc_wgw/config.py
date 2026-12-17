@@ -65,6 +65,7 @@ class Config:
     resource_retry_factor: float = 2.0  # the multiplier per escalation (escalate.py)
     learn_resources: bool = True       # remember an escalated task's working request for the project's later runs (learned_resources.json)
     cancel_orphans: bool = True
+    one_first: bool = True             # submit starts one run of a stage with steps every sample shares and holds the others until it has passed them (onefirst.py)
     lease_seconds: float = 900.0
     progress_interval: float = 300.0
     stage_inputs: dict[str, dict[str, object]] = field(default_factory=dict)
@@ -143,6 +144,7 @@ class Config:
             "learn_resources": self.learn_resources,
             "backoff_seconds": self.backoff_seconds,
             "cancel_orphans": self.cancel_orphans,
+            "one_first": self.one_first,
             "lease_seconds": self.lease_seconds,
             "progress_interval": self.progress_interval,
             "stage_inputs": self.stage_inputs,
@@ -201,6 +203,7 @@ class Config:
             learn_resources=bool(doc.get("learn_resources", True)),
             backoff_seconds=float(doc.get("backoff_seconds", 300.0)),
             cancel_orphans=bool(doc.get("cancel_orphans", True)),
+            one_first=bool(doc.get("one_first", True)),
             lease_seconds=float(doc.get("lease_seconds", 900.0)),
             progress_interval=float(doc.get("progress_interval", 300.0)),
             stage_inputs=dict(doc.get("stage_inputs", {})),  # type: ignore[arg-type]

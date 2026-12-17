@@ -32,6 +32,9 @@ Environment knobs:
   UGC_WGW_FAKE_RELATEDNESS=S1:S2=0.98,S1:S3=0.5 relatedness of pairs in cohort_qc's tables (default 0.01 per pair); a pair the
                           cohort_qc inputs declare as parent-child gets expected 0.5 in the tables
   UGC_WGW_FAKE_FAIL_STAGES=cohort_qc   stages that fail (every subject), on top of UGC_WGW_FAKE_FAIL
+  UGC_WGW_FAKE_SHARED_AFTER=SECONDS|never   the stage's shared calls (stages.StageSpec.shared_calls) are logged as
+                          finished at the start of a run, as a run that replays them does; with SECONDS that long after
+                          the start (a run that computes them), with `never` not at all
   seed key "haplogroup" (default H5a7): the sample's mitochondrial haplogroup in the 0.15.0 outputs (omitted with "legacy")
   seed key "imprinting" ("anomalous"): the sample's methbat report (0.16.0; omitted with "legacy") carries an Anomalous region
 """
@@ -49,7 +52,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "bin"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from ugc_wgw.stages import declared_calls, declared_inputs  # noqa: E402
+from ugc_wgw.stages import STAGES, declared_calls, declared_inputs  # noqa: E402
 from fixtures import PANGENOME_CHROMS, fixture_bytes, stats_values  # noqa: E402
 
 REF = "GRCh38_GIABv3"
@@ -495,6 +498,11 @@ def main(argv: list[str] | None = None) -> int:
         log_lines += [{"level": "NOTICE", "message": "task setup", "name": "fake_task", "source": src, "dir": str(task_dir),
                        "timestamp": now},
                       {"level": "NOTICE", "message": "done", "source": src, "timestamp": now + 1.5}]
+    shared_after = os.environ.get("UGC_WGW_FAKE_SHARED_AFTER")
+    shared = [{"level": "NOTICE", "message": "finish", "job": f"call-{c}", "source": f"wdl.w:ugc_wgw_{stage}", "timestamp": time.time()}
+              for c in (STAGES[stage].shared_calls if stage in STAGES else ())]
+    if shared_after is None:
+        log_lines += shared
     (run_dir / "workflow.log.json").write_text("".join(json.dumps(line) + "\n" for line in log_lines))
     (run_dir / "inputs.json").write_text(json.dumps(inputs, indent=2, sort_keys=True) + "\n")
     if os.environ.get("UGC_WGW_FAKE_SLURM_LOG") or os.environ.get("UGC_WGW_FAKE_STDERR") or os.environ.get("UGC_WGW_FAKE_TASK_LOG"):
@@ -530,6 +538,10 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             time.sleep(0.1)
 
+    if shared and shared_after not in (None, "never"):
+        time.sleep(float(shared_after))
+        log_lines += shared
+        (run_dir / "workflow.log.json").write_text("".join(json.dumps(line) + "\n" for line in log_lines))
     time.sleep(float(os.environ.get("UGC_WGW_FAKE_SLEEP", "0")))
     failing = set(filter(None, os.environ.get("UGC_WGW_FAKE_FAIL", "").split(",")))
     failing_stages = set(filter(None, os.environ.get("UGC_WGW_FAKE_FAIL_STAGES", "").split(",")))

@@ -23,15 +23,17 @@ class StageSpec:
                                                      # non-optional one before it" (cohort_graph_gt: none, it reads the members' BAMs)
     needs_graph: bool = False   # waits for cohort_pangenome of the cohort config.json graph_gt_cohort names (another
                                 # cohort, the assembly mode, any version): the one prerequisite outside the stage's own cohort
+    shared_calls: tuple[str, ...] = ()   # top-level calls of the entrypoint whose inputs do not depend on the sample: every
+                                         # run of the stage makes the same call, so one run goes first (onefirst.py)
 
 
 STAGES: dict[str, StageSpec] = {
-    "singleton": StageSpec("singleton", "sample", "ugc_wgw_singleton.wdl", "build_singleton"),
-    "upstream": StageSpec("upstream", "sample", "ugc_wgw_upstream.wdl", "build_upstream"),
+    "singleton": StageSpec("singleton", "sample", "ugc_wgw_singleton.wdl", "build_singleton", shared_calls=("process_trgt_catalog",)),
+    "upstream": StageSpec("upstream", "sample", "ugc_wgw_upstream.wdl", "build_upstream", shared_calls=("process_trgt_catalog",)),
     "cohort_qc": StageSpec("cohort_qc", "cohort", "ugc_wgw_cohort_qc.wdl", "build_cohort_qc", optional=True),
     "cohort_call": StageSpec("cohort_call", "cohort", "ugc_wgw_cohort_call.wdl", "build_cohort_call"),
     "intake": StageSpec("intake", "sample", "ugc_wgw_intake.wdl", "build_intake"),
-    "downstream": StageSpec("downstream", "sample", "ugc_wgw_downstream.wdl", "build_downstream"),
+    "downstream": StageSpec("downstream", "sample", "ugc_wgw_downstream.wdl", "build_downstream", shared_calls=("filter_trgt_catalog",)),
     "cohort_merge": StageSpec("cohort_merge", "cohort", "ugc_wgw_cohort_merge.wdl", "build_cohort_merge"),
     "cohort_freq": StageSpec("cohort_freq", "cohort", "ugc_wgw_cohort_freq.wdl", "build_cohort_freq"),
     "cohort_tr": StageSpec("cohort_tr", "cohort", "ugc_wgw_cohort_tr.wdl", "build_cohort_tr", optional=True),

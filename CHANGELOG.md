@@ -5,6 +5,27 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.2.2
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. Driver only: no workflow changes, nothing computes for it.
+
+**One sample goes first.** `singleton`, `upstream` and `downstream`
+begin with a small step that is the same for every sample (the tandem
+repeat catalog). Runs that started together each computed it and went
+on with their own copy; the call cache kept one, and at the next
+version every other sample computed TRGT again (in standalone mode:
+phasing and everything after it), with the cohort stages behind it.
+`submit` now starts one run of such a stage and the others when that
+run has finished the shared step, so that they replay it. It costs the
+first minutes of a `submit`; `"one_first": false` turns it off. See
+chapter 06 of the guide, "One sample goes first", and chapter 10 for
+samples whose first runs started together under an earlier release.
+
+Not covered: a trio assembled at the same time as its parents' own
+assemblies (the parents' reads are converted in both).
+
 ## 1.2.1
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

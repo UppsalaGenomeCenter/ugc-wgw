@@ -21,7 +21,7 @@ FLAG_HELP: dict[str, tuple[str, str]] = {
                          "Add the sex to the sample sheet and rerun the sample's per-sample stage."),
     'sex_mismatch': ('The sex sources disagree; the message names each source and what the run used.',
                      'A sample swap or a sheet error until shown otherwise: check the identity section of the cohort page.'),
-    'tool_status': ('A targeted caller reported a problem: kivvi without reads, Paraphase regions failed for coverage, mitorsaw without haplotypes.',
+    'tool_status': ('A targeted caller reported a problem: kivvi without reads, Paraphase regions failed for coverage (the chrY regions of a sample without a Y chromosome are not counted), mitorsaw without haplotypes.',
                     'Usually low coverage at that region; read the message, the rest of the sample is unaffected.'),
     'mito_unexplained_high': ("mitorsaw's haplotypes leave too much of the fingerprint reads unexplained: contamination or a nuclear copy of mitochondrial DNA.",
                               'Check `het_outlier` and `related_hub` for the same member.'),
@@ -92,7 +92,8 @@ METRIC_HELP: dict[str, str] = {
                       "sample, so the count shows how many loci had spanning reads: it falls with depth.",
     "cpg": "CpG sites with a 5mC call in the combined pileup. Falls with depth; none at all means the reads carry no "
            "methylation tags.",
-    "roh_total": "Total length of the runs of homozygosity (bcftools roh). High in a consanguineous sample; one very "
+    "roh_total": "Total length of the runs of homozygosity on the autosomes (bcftools roh; chrX is left out, being one "
+                 "run in a sample with one X). High in a consanguineous sample; one very "
                  "long run can be uniparental disomy or a large deletion.",
     "chrx_ratio": "Depth on chrX over the autosomes: about 1 with two X chromosomes, about 0.5 with one. A member is "
                   "compared with the members of its own sex.",
@@ -123,10 +124,11 @@ METRIC_HELP: dict[str, str] = {
     "asm_dipcall_pass_fraction": "Share of dipcall's records without a filter flag.",
     "asm_telo_contigs": "Contigs with telomere repeats at both ends, in the haplotype that has more of them: "
                         "chromosomes assembled end to end.",
-    "asm_chrx_fraction": "Share of chrX outside the pseudo-autosomal regions that the assembly covers. A member is "
-                         "compared with the members of its own sex.",
-    "asm_chry_fraction": "Share of chrY outside the pseudo-autosomal regions that the assembly covers: near 0 without "
-                         "a Y chromosome. A member is compared with the members of its own sex.",
+    "asm_chrx_fraction": "Assembled sequence on chrX outside the pseudo-autosomal regions, both haplotypes together, over "
+                         "the length of chrX: about 2 with two X chromosomes, about 1 with one. A member is compared with "
+                         "the members of its own sex.",
+    "asm_chry_fraction": "Assembled sequence on chrY outside the pseudo-autosomal regions over the length of chrY: near 0 "
+                         "without a Y chromosome. A member is compared with the members of its own sex.",
 }
 
 _CODE = re.compile(r"`([^`]+)`")

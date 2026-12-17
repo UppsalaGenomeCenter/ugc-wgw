@@ -70,7 +70,7 @@ h2 small{display:block;margin-top:3px;font-size:12px;font-weight:500;letter-spac
 h3{font-size:14px;font-weight:700;color:var(--accent);margin:22px 0 6px}
 h4{font-size:12.5px;font-weight:600;color:var(--muted);margin:14px 0 4px}
 code{font:11.5px var(--mono);background:var(--head);padding:0 3px;border-radius:2px;overflow-wrap:anywhere}
-.muted{color:var(--muted)}.small{font-size:12px}
+.muted{color:var(--muted)}.small{font-size:12px}.nw{white-space:nowrap}.who{min-width:13em}
 ul.plain{padding-left:18px}ul.plain li{margin:2px 0}
 .wrap{overflow-x:auto;max-width:100%}
 td code{white-space:nowrap}

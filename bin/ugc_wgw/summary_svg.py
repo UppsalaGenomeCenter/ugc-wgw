@@ -488,9 +488,12 @@ def karyogram(rows: list[dict[str, object]], *, width: int = 940, label_w: int =
                         parts.append(f'<path class="m5" fill-opacity="{opacity}" d="{"".join(tone)}"><title>{chrom}: {len(data)} phase blocks of '  # type: ignore[arg-type]
                                      f'{esc(fmt_bp(min(finite(e) - finite(s) for s, e in data)))} to {esc(fmt_bp(max(finite(e) - finite(s) for s, e in data)))}</title></path>')  # type: ignore[union-attr, misc]
             elif lane == "roh":
-                for s, e in data:  # type: ignore[misc, union-attr]
-                    parts.append(f'<rect class="m2" x="{sx(s):.1f}" y="{ly}" width="{max(sx(e) - sx(s), 0.8):.1f}" height="{lane_h}">'
-                                 f'<title>{chrom}: run of homozygosity {esc(fmt_bp(s))} – {esc(fmt_bp(e))}</title></rect>')
+                # hundreds of runs in a genome: one path a chromosome; the longest named in its tooltip
+                shapes = "".join(f"M{sx(s):.1f},{ly}h{max(sx(e) - sx(s), 0.8):.1f}v{lane_h}h-{max(sx(e) - sx(s), 0.8):.1f}z" for s, e in data)  # type: ignore[misc, union-attr]
+                s_long, e_long = max(data, key=lambda se: finite(se[1]) - finite(se[0]))  # type: ignore[arg-type, misc]
+                plural = "s" if len(data) != 1 else ""  # type: ignore[arg-type]
+                parts.append(f'<path class="m2" d="{shapes}"><title>{chrom}: {len(data)} run{plural} of homozygosity, the longest '  # type: ignore[arg-type]
+                             f'{esc(fmt_bp(finite(e_long) - finite(s_long)))} at {esc(fmt_bp(s_long))}</title></path>')
             elif lane == "sv":
                 for s, e, t in data:  # type: ignore[misc, union-attr]
                     parts.append(f'<rect class="{SV_CLASS.get(str(t), "m6")}" x="{sx(s):.1f}" y="{ly}" width="{max(sx(e) - sx(s), 1.2):.1f}" height="{lane_h}">'

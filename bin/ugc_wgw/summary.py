@@ -33,7 +33,7 @@ from .report import Raw, _bytes, _esc, _table
 from .stages import mode_stages, namespace, sample_stages, stage_spec
 from .util import Meter, UgcError, diag, hms, read_json, utc_now, write_json
 
-DIGEST_SCHEMA = 6   # 6 (1.2.0): the places of the long runs of homozygosity, the long phase blocks and the large SVs (the genome picture), the gene table, and where and when the sample was sequenced (the BAM's read groups); 5 (0.16.0): the methylation block gains the imprinting report; 4 (0.15.0): the mitorsaw block gained the collapsed chrM counts and the haplogroups; every per-sample digest rebuilds once per bump
+DIGEST_SCHEMA = 7   # 7 (1.2.1): the run and the SMRT cell of each movie in the sequencing block; 6 (1.2.0): the places of the long runs of homozygosity, the long phase blocks and the large SVs (the genome picture), the gene table, and where and when the sample was sequenced (the BAM's read groups); 5 (0.16.0): the methylation block gains the imprinting report; 4 (0.15.0): the mitorsaw block gained the collapsed chrM counts and the haplogroups; every per-sample digest rebuilds once per bump
 # The public repository (scripts/export-public.sh fills the owner); `project_url` in config.json overrides it.
 DEFAULT_PROJECT_URL = "https://github.com/UppsalaGenomeCenter/ugc-wgw"
 
@@ -391,7 +391,13 @@ def qc_flags(digest: dict[str, object], thr: dict[str, float]) -> dict[str, obje
         if "fail" in status.lower():
             flag("tool_status", "warn", f"kivvi {region}: {status}", status)
     para: dict[str, object] = targeted.get("paraphase", {})  # type: ignore[assignment]
-    if para and para.get("n_failed"):
+    if para and isinstance(para.get("regions"), list):
+        para_failed = sp.paraphase_failed(para)                  # not the chrY regions of a sample without a Y chromosome
+        if para_failed:
+            flag("tool_status", "warn", f"Paraphase: {len(para_failed)} of {para.get('n_regions')} regions failed for coverage ("
+                 + ", ".join(para_failed[:6]) + (f" and {len(para_failed) - 6} more" if len(para_failed) > 6 else "") + ")",
+                 len(para_failed), para.get("n_regions"))
+    elif para and para.get("n_failed"):                          # a block without its regions: the count as it is
         flag("tool_status", "warn", f"Paraphase: {para['n_failed']} of {para.get('n_regions')} regions failed for coverage",
              para["n_failed"], para.get("n_regions"))
     mito: dict[str, object] = targeted.get("mitorsaw", {})  # type: ignore[assignment]
@@ -1384,20 +1390,29 @@ def _genes_html(block: dict[str, object], depth_mean: object) -> str:
               "of one copy can map to the other and depth alone looks fine (the targeted callers' section has those the pipeline resolves).</p>")
 
 
-def _sequencing_html(seq: dict[str, object]) -> str:
-    """Where and when the sample was sequenced, from its BAM's read groups."""
+def _sequencing_html(seq: dict[str, object], uses: dict[str, int] | None = None) -> str:
+    """Where and when the sample was sequenced, from its BAM's read groups. `uses`: movie -> which load of its SMRT
+    cell it is, as the cohort counts it (a page made with --cohort)."""
     if not seq.get("movies"):
         return ""
+    cells: list[dict[str, str]] = [c for c in seq.get("cells") or [] if isinstance(c, dict) and c.get("cell_id")]  # type: ignore[union-attr]
+    cell_rows = [[c.get("movie"), c.get("run_id") or "–", c.get("cell_id"), sv.fmt((uses or {}).get(str(c.get("movie")))) if uses else "–"] for c in cells]
+    cell_ids = list(dict.fromkeys(str(c.get("cell_id")) for c in cells))
 
     def join(key: str) -> str:
         return ", ".join(str(x) for x in seq.get(key) or []) or "–"  # type: ignore[union-attr]
 
     return ("<div><h3>Sequencing</h3>" + _kv([
-        ["instrument", f"{join('instruments')} ({join('models')})"], ["run date", join("dates")],
-        ["SMRT cells", f"{len(seq.get('movies') or [])}: {join('movies')}"],  # type: ignore[arg-type]
+        ["instrument", f"{join('instruments')} ({join('models')})"], ["dates", join("dates")],
+        ["movies", f"{len(seq.get('movies') or [])}: {join('movies')}"]]  # type: ignore[arg-type]
+        + ([["SMRT cells", f"{len(cell_ids)}: {', '.join(cell_ids)}"]] if cell_ids else []) + [
         ["chemistry", join("chemistry")], ["binding kit / sequencing kit", f"{join('binding_kits')} / {join('sequencing_kits')}"],
         ["basecaller", join("basecallers")]])
-        + "<p class='small muted'>From the read groups of the sample's BAM. On the cohort page the members are grouped by run.</p></div>")
+        + (("<details><summary>" + _esc(f"Each movie's run, SMRT cell and use ({len(cell_rows)})") + "</summary>"
+            + _table(["movie", "run", "SMRT cell", "use"], cell_rows, cls="")
+            + "<p class='small muted'>A cell that is loaded again keeps its id. The use is counted by the cohort among the movies it holds"
+            + ("" if uses else "; this page was made without one") + ".</p></details>") if cell_rows else "")
+        + "<p class='small muted'>From the read groups of the sample's BAM. A movie is one load of one SMRT cell; on the cohort page the members are grouped by load.</p></div>")
 
 
 def _software_sections(prov: dict[str, object], tools: list[dict[str, object]], project_url: str, versions_note: str = "") -> str:
@@ -1735,6 +1750,7 @@ def _tr_cohort_html(tr_row: dict[str, object], cohort_id: str | None) -> str:
 
 def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, project_name: str, project_url: str,
                   cohort_links: list[tuple[str, str]] | None = None, identity_row: dict[str, object] | None = None,
+                  movie_use: dict[str, int] | None = None,
                   identity_cohort: str | None = None, tr_row: dict[str, object] | None = None,
                   tools_row: dict[str, str] | None = None, cell_row: dict[str, object] | None = None,
                   context_rows: list[dict[str, object]] | None = None, pager: dict[str, object] | None = None) -> str:
@@ -1823,7 +1839,7 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
         ["read length mean / median / N50", f"{sv.fmt(reads.get('read_length_mean'), 0)} / {sv.fmt(reads.get('read_length_median'), 0)} / {sv.fmt(reads.get('read_length_n50'), 0)} bp"],
         ["read quality mean / median", f"{sv.fmt(reads.get('read_quality_mean'), 1)} / {sv.fmt(reads.get('read_quality_median'), 1)}"],
         ["gap-compressed identity mean / median", f"{sv.fmt(reads.get('gap_compressed_identity_mean'), 2)} / {sv.fmt(reads.get('gap_compressed_identity_median'), 2)} %"]])
-        + "</div>" + _sequencing_html(d.get("sequencing") or {}) + "</div>")  # type: ignore[arg-type]
+        + "</div>" + _sequencing_html(d.get("sequencing") or {}, movie_use) + "</div>")  # type: ignore[arg-type]
 
     # coverage
     ratios: dict[str, object] = cov.get("ratios", {})  # type: ignore[assignment]
@@ -1858,8 +1874,9 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
     by_chrom_sv: dict[str, list[list[object]]] = {}
     for c, s, e, kind in large_svs or []:
         by_chrom_sv.setdefault(str(c), []).append([s, e, kind])
+    one_x = str(ident.get("resolved") or "").upper() == "MALE"      # chrX and chrY are then one run each: nothing to show
     genome_rows = [{**r, "phase": (phase_segs.get(str(r["chrom"]), []) if phase_segs is not None else None),
-                    "roh": (roh_segs.get(str(r["chrom"]), []) if roh_segs is not None else None),
+                    "roh": (([] if one_x and str(r["chrom"]) in ("chrX", "chrY") else roh_segs.get(str(r["chrom"]), [])) if roh_segs is not None else None),
                     "sv": (by_chrom_sv.get(str(r["chrom"]), []) if large_svs is not None else None),
                     "asm": ((reliable_bins.get(str(r["chrom"])) or {}).get("bins") or [] if reliable_bins else None)} for r in track_rows]
     if genome_rows:
@@ -1870,7 +1887,8 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
             lane_notes.append(f"the phase blocks of {sv.fmt_bp(sp.GENOME_MIN_SEGMENT)} and more (two tones in turn; a gap is where phasing breaks or the blocks are short)")
         if roh_segs is not None:
             lanes.append(("runs of homozygosity", "m2"))
-            lane_notes.append(f"the runs of homozygosity of {sv.fmt_bp(sp.GENOME_MIN_SEGMENT)} and more")
+            lane_notes.append(f"the runs of homozygosity of {sv.fmt_bp(sp.GENOME_MIN_SEGMENT)} and more"
+                              + (" (not on chrX and chrY, which a sample with one X has as one run)" if one_x else ""))
         if large_svs is not None:
             lanes += [("deletion", "m4"), ("duplication", "m3"), ("inversion", "m5"), ("insertion", "m2")]
             n_large = svd.get("n_large")
@@ -1902,7 +1920,11 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
         + "</div><div><h3>Site quality (SNVs and indels)</h3>" + sv.hist([(str(l), sv.finite(v)) for l, v in smv.get("qual", [])], width=420)  # type: ignore[union-attr]
         + "</div><div><h3>Depth at called sites (genotypes)</h3>" + sv.hist([(str(l), sv.finite(v)) for l, v in smv.get("dp", [])], width=420)  # type: ignore[union-attr]
         + "</div></div><h3>Runs of homozygosity (bcftools roh)</h3>"
-        + _cards([("runs", sv.fmt(roh.get("n"))), ("total", sv.fmt_bp(roh.get("total_bp"))), ("longest", sv.fmt_bp(roh.get("longest_bp")))])
+        + _cards([("runs", sv.fmt(roh.get("n"))), ("total", sv.fmt_bp(roh.get("total_bp"))),
+                  ("total on the autosomes", sv.fmt_bp(sum(sv.finite(v) for k, v in (roh.get("by_chrom") or {}).items() if k in sp.AUTOSOMES))),  # type: ignore[union-attr]
+                  ("longest", sv.fmt_bp(roh.get("longest_bp")))])
+        + ("<p class='small muted'>With one X chromosome all of chrX is one run of homozygosity, and chrY with it: the total over every chromosome "
+           "is 100 to 200 Mb larger for it. The cohort page compares the autosomes.</p>" if str(ident.get("resolved") or "").upper() == "MALE" else "")
         + '<div class="grid"><div>' + sv.hist([(str(l), sv.finite(v)) for l, v in roh.get("hist", [])], width=420, y_label="runs")  # type: ignore[union-attr]
         + "</div><div><h3>Longest total per chromosome</h3>" + sv.bars_h([(str(c), sv.finite(v) / 1e6, "Mb") for c, v in by_chrom_roh], digits=1, width=300, label_w=60) + "</div></div>")
 
@@ -1973,7 +1995,9 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
     kivvi: dict[str, dict[str, object]] = tg.get("kivvi", {})  # type: ignore[assignment]
     para_rows = [[r["region"], r.get("genes"), sv.fmt(r.get("depth_median"), 1), sv.fmt(r.get("total_cn")), sv.fmt(r.get("gene_cn")), sv.fmt(r.get("n_haplotypes")),
                   ", ".join(f"{g} {n}" for g, n in (r.get("haplotypes_by_gene") or {}).items()) or "–", ", ".join(r.get("fusions") or []) or "–",  # type: ignore[union-attr]
-                  Raw('<span class="flag-warn">failed for coverage</span>') if r.get("failed") else "ok"] for r in para.get("regions", [])]  # type: ignore[union-attr]
+                  "no Y chromosome" if sp.paraphase_absent(r) else Raw('<span class="flag-warn">failed for coverage</span>') if r.get("failed") else "ok"]
+                 for r in para.get("regions", [])]  # type: ignore[union-attr]
+    para_absent = sum(1 for r in para.get("regions", []) if sp.paraphase_absent(r))  # type: ignore[union-attr]
     mito_rows = [[h.get("label"), sv.fmt(h.get("seq_len")), sv.fmt(h.get("num_ref_variants")), sv.fmt(h.get("estimated_abundance"), 3),
                   h.get("haplogroup") or "–", sv.fmt(h.get("haplogroup_quality"), 3)] for h in mito.get("haplotypes", [])]  # type: ignore[union-attr]
     fp: dict[str, object] = mito.get("fingerprint", {}) or {}  # type: ignore[assignment]
@@ -1988,7 +2012,9 @@ def render_sample(d: dict[str, object], tools: list[dict[str, object]], *, proje
     db_meta = star_meta.get("database", {})
     add("sec-targeted", "Targeted callers",
         "<h3>Paraphase (paralogous regions)</h3>"
-        + _cards([("regions", sv.fmt(para.get("n_regions"))), ("with a copy number", sv.fmt(para.get("n_with_cn"))), ("failed for coverage", sv.fmt(para.get("n_failed")))])
+        + _cards([("regions", sv.fmt(para.get("n_regions"))), ("with a copy number", sv.fmt(para.get("n_with_cn"))),
+                  ("failed for coverage", sv.fmt(len(sp.paraphase_failed(para)) if para else None))]
+                 + ([("on chrY, no Y chromosome", sv.fmt(para_absent))] if para_absent else []))
         + ("<details><summary>per region</summary>" + _table(["region", "genes", "depth median", "total copy number", "gene copy number", "haplotypes", "haplotypes by gene", "fusions", "status"], para_rows) + "</details>" if para_rows else "<p class='muted'>Not available.</p>")
         + "<h3>mitorsaw (mitochondrial haplotypes)</h3>"
         + (_cards([("haplogroup (major haplotype)", mito.get("haplogroup") or ("not run" if mito.get("legacy") else "–")),
@@ -2272,7 +2298,8 @@ def run(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str] | None, co
         hpath.write_text(render_sample(digest, tools, project_name=project_name, project_url=cfg.project_url or DEFAULT_PROJECT_URL,
                                        cohort_links=links, identity_row=identity_rows.get(sid), identity_cohort=cohort.cohort_id if cohort else None,
                                        tr_row=tr_rows.get(sid), tools_row=member_tools(db, digest), cell_row=cell_rows.get(sid),
-                                       context_rows=context.get(sid), pager=pagers.get(sid)))
+                                       context_rows=context.get(sid), pager=pagers.get(sid),
+                                       movie_use=((cdigest or {}).get("batches") or {}).get("movie_use") if cohort else None))  # type: ignore[union-attr]
         written.append(hpath)
         diag(f"{sid}: digest {'rebuilt' if sid in to_build else 'reused'}, wrote {hpath.name}")
         if (i + 1) % 50 == 0:

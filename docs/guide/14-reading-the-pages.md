@@ -134,37 +134,64 @@ failure.
 
 ### Sequencing batches
 
-The members by sequencing run (since 1.2.0), read from the read groups
-of each member's BAM: the instrument, the run (an instrument at a date
-and time; its SMRT cells share it), the kits and the chemistry. No
-sample sheet column is needed for it.
+The members by when and on what they were sequenced, read from the read
+groups of each member's BAM (since 1.2.0; loads, runs and cell uses
+since 1.2.1). No sample sheet column is needed for it. Three words:
 
-- **Four metrics against the run date** (mean depth, read N50, read
-  quality, phase block NG50), a point per member at its first run. A
+- A **load** is the SMRT cells an instrument started together: a Revio
+  starts its four cells about half an hour apart, each a movie with
+  its own time in its name; a gap of more than four hours starts
+  another load. It is the unit a pool of samples shares, and the row
+  of the table.
+- An **instrument run** is what the instrument calls a run (the
+  `RUNID` of a read group, written by SMRT Link 26 and later). It can
+  hold several loads.
+- A **SMRT cell** has an id of its own (`SMRTCELLID`). A cell that is
+  used again keeps it and is started again a day or more later, within
+  the same instrument run: its movies in order are its first, second
+  and third **use**.
+
+What the section shows:
+
+- **Four metrics against the date** (mean depth, read N50, read
+  quality, phase block NG50), a point per member at its first load. A
   step, a drift, or one day apart from the rest is what to look for:
   read quality and length belong to the sequencing, depth and phasing
   follow them.
-- **The runs**: date, instrument, cells, members, and the median of the
-  four metrics among a run's members. A median in orange lies beyond
-  the other runs' medians (median ± 3 scaled MADs over the runs with
-  three members or more, from four such runs). It is a batch to look
-  at, not a flag: no status changes for it.
-- **mark** on a run's row rings its members in every chart of the page,
-  the distributions included: the quickest way to see whether a batch
-  stands apart in something else as well.
+- **The loads**: date, the instrument run (the instrument, where the
+  read groups name no run), cells with each cell's id and use
+  ("EA000001 (2)": the second use of that cell), members, and the
+  median of the four metrics among a load's members.
+  A median in orange lies beyond the other loads' medians (median ± 3
+  scaled MADs over the loads with three members or more, from four
+  such loads). It is a batch to look at, not a flag: no status changes
+  for it.
+- **mark** on a load's row rings its members in every chart of the
+  page, the distributions included: the quickest way to see whether a
+  batch stands apart in something else as well.
+- **The SMRT cells**, when the read groups have their ids: each cell
+  with its uses, the date and the members of each.
 
-A member sequenced on several runs is in each of them. A sample that
+Two limits. A use is counted among the movies this cohort holds: a
+load whose samples are all in another project is not seen, and the
+count starts later for that cell. And a member's metrics are those of
+all its reads together: when a barcoded sample is spread over several
+uses, a difference between uses shows only as far as the members
+differ in their mix. The explorer page has each member's mean use as a
+metric for that.
+
+A member sequenced on several loads is in each of them. A sample that
 entered as calls, or whose BAM has no read groups, is listed under the
 table. The sample page has the same facts for one sample, in its Reads
-section.
+section, with each movie's run, cell and use.
 
 ### Exploring: two metrics against each other
 
 `<cohort>.explore.html`, linked from the list on the left of the cohort
 page ("Explore: two metrics"), draws any metric of the cohort's
 distributions against any other, a point per member, coloured by a
-grouping: QC status, sex, predicted ancestry, instrument, sequencing
-run, chemistry, the aligner and caller, or a flag (carried or not).
+grouping: QC status, sex, predicted ancestry, instrument, load,
+chemistry, the aligner and caller, or a flag (carried or not).
 Each axis can be logarithmic. Under the plot: how many members have
 both values, and their rank correlation (Spearman's).
 
@@ -319,7 +346,7 @@ A fixed menu on the left and these sections:
 | Section | What it shows |
 |---|---|
 | Overview | The QC flags, the sex from every source (sheet, coverage, somalier) beside the one the run used, the runs summarised, and the aligner and small-variant caller behind the sample (preview tools are named as such). |
-| Reads | Counts, lengths, quality, mapped share; where and when the sample was sequenced (instrument, run date, SMRT cells, kits, chemistry), from its BAM's read groups. |
+| Reads | Counts, lengths, quality, mapped share; where and when the sample was sequenced (instrument, dates, movies, kits, chemistry; each movie's run, SMRT cell and use where the read groups name them), from its BAM's read groups. |
 | Coverage | Mean depth per chromosome, the chrX and chrY ratios behind the sex inference, sawfish's most common copy number per chromosome. |
 | The genome in one picture | Below. |
 | Small variants | Counts, Ts/Tv, het/hom, substitution spectrum, indel lengths, site quality and depth histograms, runs of homozygosity. |
@@ -349,7 +376,7 @@ the result:
 | Lane | Shows |
 |---|---|
 | Phase blocks | The blocks of 250 kb and more, in two tones in turn. A gap: phasing breaks there, or the blocks are short. |
-| Runs of homozygosity | The runs of 250 kb and more. |
+| Runs of homozygosity | The runs of 250 kb and more. Not on chrX and chrY of a sample with one X: there the whole chromosome is one run, which says nothing. |
 | Structural variants | The PASS calls of 10 kb and more (the 500 longest), a mark each, as long as the variant and coloured by type. |
 | Assembled reliably | The share of each bin both haplotypes cover outside Flagger's flagged regions; full colour is all of it. |
 

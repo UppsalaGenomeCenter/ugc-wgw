@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import IO, Iterable, Iterator
 
 PRIMARY_CONTIGS = [f"chr{i}" for i in range(1, 23)] + ["chrX", "chrY"]
+AUTOSOMES = frozenset(f"chr{i}" for i in range(1, 23))
 AUTOSOME_RE = re.compile(r"^(chr)?\d{1,2}$")
 CHRX_RE = re.compile(r"^(chr)?X$")
 CHRY_RE = re.compile(r"^(chr)?Y$")
@@ -294,17 +295,91 @@ GENE_BUCKET = 100_000      # genes are found per window through buckets of this 
 GENE_MIN_DEPTH = 10.0      # a 500 bp window counts as covered from this depth
 
 
+RUN_GAP_HOURS = 4.0     # movies of one instrument that start within this of the one before belong to one run
+
+
+def movie_start(movie: str) -> tuple[str, float] | None:
+    """(instrument, start as a timestamp) of a PacBio movie name, None for another kind of name."""
+    import datetime  # noqa: PLC0415
+    m = MOVIE.match(str(movie))
+    if not m:
+        return None
+    try:
+        when = datetime.datetime(2000 + int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)[0:2]), int(m.group(5)[2:4]),
+                                 int(m.group(5)[4:6]), tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return None
+    return m.group(1), when.timestamp()
+
+
+def sequencing_runs(movies: Iterable[str]) -> dict[str, str]:
+    """movie -> load: the SMRT cells an instrument started together. They start one after the other (on a Revio,
+    four cells half an hour apart, each a movie with its own time), so a load is the movies of one instrument whose
+    starts follow each other within RUN_GAP_HOURS, named after its first movie without the position
+    (m84999_261113_101058). It is the unit a pool of samples shares. An instrument run (the RUNID of a read group)
+    can hold several loads: a cell that is used again is started again within the same run, a day or more later.
+    A name that is not a movie's is a load of its own."""
+    by_instrument: dict[str, list[tuple[float, str]]] = defaultdict(list)
+    out: dict[str, str] = {}
+    for movie in set(movies):
+        parsed = movie_start(movie)
+        if parsed is None:
+            out[movie] = movie
+        else:
+            by_instrument[parsed[0]].append((parsed[1], movie))
+    for rows in by_instrument.values():
+        rows.sort()
+        run, last = "", 0.0
+        for start, movie in rows:
+            if not run or start - last > RUN_GAP_HOURS * 3600:
+                run = MOVIE_CELL.sub("", movie)
+            out[movie] = run
+            last = start
+    return out
+
+
+def cell_uses(cell_of: dict[str, str]) -> dict[str, int]:
+    """movie -> which load of its SMRT cell it is, counted among the movies given: a cell that is loaded again keeps
+    its id, so the movies of one cell in the order of their start are its first, second, third use. Counted from
+    what is seen: a first use that went to another project is not in the count. Movies without a cell id are left out."""
+    by_cell: dict[str, list[tuple[float, str]]] = defaultdict(list)
+    for movie, cell in cell_of.items():
+        if cell:
+            parsed = movie_start(movie)
+            by_cell[cell].append((parsed[1] if parsed else float("inf"), movie))
+    return {movie: n for rows in by_cell.values() for n, (_start, movie) in enumerate(sorted(rows), 1)}
+
+
+def paraphase_absent(region: dict[str, object]) -> bool:
+    """A Paraphase region that failed for coverage because the sample has no such chromosome: a region on chrY in
+    a sample Paraphase took for female (every region carries its `sample_sex`). No reads there is what an XX
+    genome gives; it is not a failure of the caller. On a whole genome five of the 166 regions are on chrY (BPY2,
+    CDY1, CDY2A, HSFY1, PRY), so every XX sample had five 'failed' regions and a warning for them."""
+    return (bool(region.get("failed")) and str(region.get("sample_sex") or "").lower() == "female"
+            and ":chrY:" in str(region.get("phase_region") or ""))
+
+
+def paraphase_failed(para: dict[str, object]) -> list[str]:
+    """The regions that failed for coverage and should not have: every failed region but the absent ones."""
+    regions = para.get("regions") if isinstance(para.get("regions"), list) else []
+    return [str(r.get("region")) for r in regions if isinstance(r, dict) and r.get("failed") and not paraphase_absent(r)]  # type: ignore[union-attr]
+
+
+MOVIE_CELL = re.compile(r"_s\d+$")
 MOVIE = re.compile(r"^(m\d+[a-zA-Z]?)_(\d{2})(\d{2})(\d{2})_(\d{6})(?:_(s\d+))?")
 
 
 def sequencing_block(read_groups: list[dict[str, str]]) -> dict[str, object]:
     """Where and when a sample was sequenced, from the read groups of its BAM: per PacBio movie (the PU tag,
-    m<instrument>_<yymmdd>_<hhmmss>[_s<cell>]) the instrument, the run (instrument, date and time: the cells of one
-    run share it), the date and the cell; the instrument model (PM), the binding and sequencing kits and the
-    basecaller (DS) and the chemistry (CM). Lists hold each value once, in the header's order. The library and
-    sample names of the header are not kept."""
+    m<instrument>_<yymmdd>_<hhmmss>[_s<position>]) the instrument and the date; the instrument model (PM), the
+    binding and sequencing kits and the basecaller (DS) and the chemistry (CM); and, where the instrument software
+    writes them into DS (SMRT Link 26), per movie the run (RUNID), the SMRT cell's own id (SMRTCELLID: a cell that is
+    loaded again keeps it) and its kit (SMRTCELLKIT), as `cells`: [{movie, run_id, cell_id, cell_kit}]. `runs` is
+    each movie without its position, kept for digests read by older code. Lists hold each value once, in the
+    header's order. The library and sample names of the header are not kept."""
     out: dict[str, list[str]] = {k: [] for k in ("movies", "runs", "instruments", "dates", "models", "binding_kits", "sequencing_kits",
-                                                  "basecallers", "chemistry")}
+                                                  "basecallers", "chemistry", "run_ids", "cell_ids", "cell_kits")}
+    cells: dict[str, dict[str, str]] = {}
 
     def add(key: str, value: str | None) -> None:
         if value and value not in out[key]:
@@ -324,8 +399,13 @@ def sequencing_block(read_groups: list[dict[str, str]]) -> dict[str, object]:
         add("binding_kits", fields.get("BINDINGKIT"))
         add("sequencing_kits", fields.get("SEQUENCINGKIT"))
         add("basecallers", fields.get("BASECALLERVERSION"))
+        add("run_ids", fields.get("RUNID"))
+        add("cell_ids", fields.get("SMRTCELLID"))
+        add("cell_kits", fields.get("SMRTCELLKIT"))
+        if movie and movie not in cells:
+            cells[movie] = {"movie": movie, "run_id": fields.get("RUNID", ""), "cell_id": fields.get("SMRTCELLID", ""), "cell_kit": fields.get("SMRTCELLKIT", "")}
     out["dates"].sort()
-    return {"read_groups": len(read_groups), **out}
+    return {"read_groups": len(read_groups), **out, "cells": list(cells.values())}
 
 
 def read_genes_bed(lines: Iterable[str]) -> dict[str, list[tuple[int, int, str]]]:

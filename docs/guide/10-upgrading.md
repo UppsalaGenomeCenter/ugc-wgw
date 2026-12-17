@@ -353,6 +353,16 @@ same inputs at every version, and the later stage replays.
   its own names) but changes what "earliest" is, so the stages behind
   it are computed once more the next time they run. Keep a stage's
   first run for as long as you want later stages to replay.
+- **A known limit (found at 1.2.1, not fixed):** runs that started
+  together for the first time each computed the steps they share (the
+  repeat catalog that every sample prepares; a parent's reads in its
+  own assembly and in its child's trio assembly), and the call cache
+  kept one of them. At the next version the other runs are handed that
+  one's files, and what read their own copy computes once more: in the
+  release test, phasing and what follows it for one standalone sample,
+  and one parent's assembly. So after an upgrade, `submit` a finished
+  cohort only when the release asks for it; `summary` and `export`
+  never compute.
 
 ## An install and the call cache (0.27.1)
 
@@ -460,14 +470,26 @@ image, which 1.2.0 does not add to).
   (schema 6): as long as the first time, 30 to 40 s a whole-genome
   sample on one process, so give a large cohort `--jobs`. An
   interrupted run resumes where it stopped.
-- **The pages are larger**: a sample page with an assembly about
-  440 kB where it was 155 kB; with them come `<cohort>.explore.html`
+- **The pages are larger**: a whole-genome sample page with an
+  assembly is about 650 kB; with them come `<cohort>.explore.html`
   and `<cohort>.summary.members.js`. Copy the folder, not single
   files, when the previous and next links should follow a filter.
 - **A page made without `--cohort`** has no cohort context, no
   previous and next member, and no batches: those are the cohort's.
 - **Your own gene list**: `genes_bed` in `config.json` (chapter 11),
   then `summary --force` once.
+- **1.2.1** changes how results are read and nothing else. The five
+  chrY regions of Paraphase in a sample without a Y chromosome are
+  absent, not failed, so such a sample no longer warns `tool_status`
+  for them; `cn.tsv` of `ugc-wgw export` has a new last column,
+  `absent`. Sequencing runs are the cells started together, not single
+  cells. The homozygosity total that the cohort page compares is the
+  autosomes' (with one X, chrX is one run of 150 Mb). The digests keep
+  each movie's instrument run and SMRT cell id, so every digest is
+  built once more at the next `summary` (schema 7; 30 to 40 s a
+  genome, `--jobs` for a large cohort). A cell that is used again
+  shows as its first, second and third use (chapter 14, "Sequencing
+  batches"). **No `submit` is needed:** install, then `summary`.
 
 ## When to re-initialise instead
 

@@ -470,7 +470,8 @@ Each sample's numbers are also written as `<sample>.summary.json`, a digest
 the cohort page reads instead of the sample's files, so a cohort of a
 thousand samples renders from a thousand small JSON files. A digest is
 reused while the runs it came from are unchanged and its schema is current
-(1.2.0 moved to schema 6 for the genome picture and the gene table;
+(1.2.1 moved to schema 7 for the run and the SMRT cell of each movie;
+1.2.0 to schema 6 for the genome picture and the gene table;
 0.15.0 moved to schema 4 for the collapsed chrM counts and the
 haplogroups in the mitorsaw block; 0.14.0 to schema 3: every digest
 rebuilds once after each) and rebuilt otherwise
@@ -504,7 +505,7 @@ appended.
 | `C1.coverage.tsv` | one per member | mean depth, sawfish's haploid coverage, the chrX and chrY ratios, the read metrics, mean depth per chromosome (`depth_chr1` …) |
 | `C1.variants.tsv` | one per member | SNVs, indels, Ts/Tv, het/hom, records, bcftools' per-sample counts (hets, hom-alt, singletons, missing), ROH, SVs by type and in total, TRGT loci genotyped, uncalled, dropouts and disease loci, CpG and MethBat counts, then every remaining `stat_*` value of the stats file under its own name |
 | `C1.phasing.tsv` | one per member | phased bases, block NG50 and N50, blocks, HiPhase's variant counts, `phased_fraction` |
-| `C1.cn.tsv` | one per member × Paraphase region, plus `KIV2` and `D4Z4` from kivvi | `total_cn`, `gene_cn` (where Paraphase separates the gene from its paralogs), haplotypes in total and per gene, two-copy haplotypes, fusions, `failed`, `called`, depths |
+| `C1.cn.tsv` | one per member × Paraphase region, plus `KIV2` and `D4Z4` from kivvi | `total_cn`, `gene_cn` (where Paraphase separates the gene from its paralogs), haplotypes in total and per gene, two-copy haplotypes, fusions, `failed`, `called`, depths, `absent` (since 1.2.1: a chrY region of a sample without a Y chromosome, which Paraphase reports as failed for coverage; such a row is neither `failed` nor `called`) |
 | `C1.cn.freq.tsv` | one per region × metric × copy number × stratum | `count`, `fraction`, `n_called`, `n_members`; Paraphase regions only (kivvi's copy number is continuous) |
 | `C1.pgx.tsv` | one per member × StarPhase gene (HLA excluded) | the diplotype, its core-allele form, both haplotypes, the number of candidate diplotypes, `inexact`, `called` |
 | `C1.pgx.freq.tsv` | one per gene × core diplotype × stratum | `count`, `fraction`, `n_called`, `n_members` |

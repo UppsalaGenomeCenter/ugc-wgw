@@ -297,7 +297,7 @@ class GenomeAndGenesTest(unittest.TestCase):
                 {"chrom": "chr2", "len": 2_000_000, "bins": [30, 30], "bin_bp": 1_000_000, "phase": [], "roh": [], "sv": [], "asm": [1, 1]}]
         svg = sv.karyogram(rows, baseline=30.0)
         self.assertEqual(svg.count('<rect class="lane"'), 2 * 5)                 # depth and four lanes, per chromosome
-        for needle in ("chr1: 2 phase blocks of 2.0 Mb to 2.8 Mb", "chr1: run of homozygosity 1.0 Mb", 'class="m4"', "chr1: DEL 50 kb at 3.0 Mb", 'fill-opacity="0.50"', 'class="base"'):
+        for needle in ("chr1: 2 phase blocks of 2.0 Mb to 2.8 Mb", "chr1: 1 run of homozygosity, the longest 600 kb at 1.0 Mb", 'class="m4"', "chr1: DEL 50 kb at 3.0 Mb", 'fill-opacity="0.50"', 'class="base"'):
             self.assertIn(needle, svg, needle)
         self.assertEqual(sv._runs([1, 1, 1, 0.5, 0.52, None, 0, 1]), [(0, 3, 1.0), (3, 2, 0.5), (5, 2, 0.0), (7, 1, 1.0)])
         reads_only = sv.karyogram([{"chrom": "chr1", "len": 2_000_000, "bins": [30, 30], "bin_bp": 1_000_000, "phase": None, "roh": None, "sv": None, "asm": None}])
@@ -315,7 +315,8 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(b, {"read_groups": 3, "movies": ["m84039_231005_222902_s1", "m84039_230928_213653_s3", "odd-name"],
                              "runs": ["m84039_231005_222902", "m84039_230928_213653"], "instruments": ["m84039"], "dates": ["2023-09-28", "2023-10-05"],
                              "models": ["REVIO"], "binding_kits": ["102-739-100"], "sequencing_kits": ["102-118-800"], "basecallers": ["5.0"],
-                             "chemistry": ["R/P1-C1/5.0-25M"]})
+                             "chemistry": ["R/P1-C1/5.0-25M"], "run_ids": [], "cell_ids": [], "cell_kits": [],
+                             "cells": [{"movie": m, "run_id": "", "cell_id": "", "cell_kit": ""} for m in b["movies"]]})   # an older header has neither
         self.assertNotIn("lib", json.dumps(b))                       # the library and sample names of the header are not kept
         self.assertEqual(sp.sequencing_block([])["movies"], [])
         page = summary._sequencing_html(b)
@@ -343,9 +344,78 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(b["runs"][4]["n"], 2)                      # a run of two members: listed, not counted among the runs' medians
         page = summary_cohort._batches_html(b, self.rows(), {}, lambda x: summary.Raw(f"<a>{x}</a>"))
         for needle in ('<button type="button" class="dl mark" data-ids="s6 s7 s8">mark</button>', 'class="flag-warn"', "median read quality (median)",
-                       'data-m="s0"', "2023-10-01", "Without read groups", "runs with a median apart from the others"):
+                       'data-m="s0"', "2023-10-01", "Without read groups", "loads with a median apart from the others"):
             self.assertIn(needle, page, needle)
         self.assertEqual(summary_cohort.cohort_batches([{"id": "x", "present": True, "runs": []}])["available"], False)
+
+    def test_runs_are_cells_started_together(self):
+        """A Revio starts its four cells half an hour apart, each a movie with its own time: one run, not four."""
+        movies = ["m84999_261113_101058_s1", "m84999_261113_104016_s2", "m84999_261113_111143_s3", "m84999_261113_114310_s4",
+                  "m84999_261114_210810_s1", "m84999_261114_232230_s4", "m84999_261115_003000_s2",     # a run across midnight
+                  "m84011_261113_101500_s1", "odd-name"]
+        runs = sp.sequencing_runs(movies)
+        self.assertEqual({runs[m] for m in movies[:4]}, {"m84999_261113_101058"})
+        self.assertEqual(len(set(runs.values())), 4)
+        self.assertEqual({runs[m] for m in movies[4:7]}, {"m84999_261114_210810"})
+        self.assertEqual((runs["m84011_261113_101500_s1"], runs["odd-name"]), ("m84011_261113_101500", "odd-name"))   # another instrument; not a movie
+        self.assertEqual(sp.movie_start("m84999_261113_101058_s1")[0], "m84999")
+        self.assertIsNone(sp.movie_start("m84999_261340_101058_s1"))                           # no such date
+        rows = [{"id": "a", "present": True, "movies": movies[:4], "runs": [m[:-3] for m in movies[:4]], "instrument": "m84999", "depth_mean": 30.0},
+                {"id": "b", "present": True, "movies": movies[2:7], "runs": [], "instrument": "m84999", "depth_mean": 20.0}]
+        b = summary_cohort.cohort_batches(rows)
+        self.assertEqual([(r["run"], r["date"], len(r["cells"]), r["members"]) for r in b["runs"]],
+                         [("m84999_261113_101058", "2026-11-13", 4, ["a", "b"]), ("m84999_261114_210810", "2026-11-14", 3, ["b"])])
+        self.assertEqual((rows[0]["runs"], rows[1]["runs"]), (["m84999_261113_101058"], ["m84999_261113_101058", "m84999_261114_210810"]))
+        self.assertEqual(b["instruments"], [{"instrument": "m84999", "members": 2, "runs": 2}])
+
+    def test_cells_that_are_used_again(self):
+        """SMRT Link 26 writes the run and the SMRT cell's id into every read group. A cell that is used again keeps
+        its id and is started again within the same instrument run, a day or more later: the loads are what the
+        samples share, the run and the use are facts about a load."""
+        def rg(movie, cell, run):
+            return {"PU": movie, "PM": "REVIO", "CM": "R/P2-C3/5.0-25M", "LB": "pool-1", "SM": "S1",
+                    "DS": f"READTYPE=CCS;BINDINGKIT=103-496-900;SEQUENCINGKIT=103-726-100;BASECALLERVERSION=5.0;SMRTCELLKIT=103-483-800;SMRTCELLID={cell};"
+                          f"RUNID={run};ICSVERSION=13.5.0.286960;MOVIELENGTH=1800.0;BarcodeQuality=Score"}
+        first, second = "r84999_20261113_100251", "r84999_20261127_092221"
+        groups = [rg("m84999_261113_101058_s1", "EA000001", first), rg("m84999_261113_104016_s2", "EA000002", first),
+                  rg("m84999_261114_210810_s1", "EA000001", first), rg("m84999_261114_215254_s2", "EA000002", first),
+                  rg("m84999_261117_103915_s1", "EA000001", first),
+                  rg("m84999_261127_110251_s4", "EA000009", second), rg("m84999_261128_224256_s4", "EA000009", second)]
+        b = sp.sequencing_block(groups)
+        self.assertEqual((b["run_ids"], b["cell_ids"], b["cell_kits"]), ([first, second], ["EA000001", "EA000002", "EA000009"], ["103-483-800"]))
+        self.assertEqual(b["cells"][-1], {"movie": "m84999_261128_224256_s4", "run_id": second, "cell_id": "EA000009", "cell_kit": "103-483-800"})
+        self.assertNotIn("pool-1", json.dumps(b))
+        self.assertEqual(sp.cell_uses({c["movie"]: c["cell_id"] for c in b["cells"]}),
+                         {"m84999_261113_101058_s1": 1, "m84999_261114_210810_s1": 2, "m84999_261117_103915_s1": 3, "m84999_261113_104016_s2": 1,
+                          "m84999_261114_215254_s2": 2, "m84999_261127_110251_s4": 1, "m84999_261128_224256_s4": 2})
+        rows = [{"id": "a", "present": True, "movies": b["movies"], "seq_cells": b["cells"], "instrument": "m84999", "depth_mean": 30.0},
+                {"id": "b", "present": True, "movies": b["movies"][:2], "seq_cells": b["cells"][:2], "instrument": "m84999", "depth_mean": 25.0}]
+        block = summary_cohort.cohort_batches(rows)
+        self.assertEqual([(r["run"], r["date"], r["run_ids"], r["cell_uses"], r["members"]) for r in block["runs"]],
+                         [("m84999_261113_101058", "2026-11-13", [first], [["EA000001", 1], ["EA000002", 1]], ["a", "b"]),
+                          ("m84999_261114_210810", "2026-11-14", [first], [["EA000001", 2], ["EA000002", 2]], ["a"]),
+                          ("m84999_261117_103915", "2026-11-17", [first], [["EA000001", 3]], ["a"]),
+                          ("m84999_261127_110251", "2026-11-27", [second], [["EA000009", 1]], ["a"]),
+                          ("m84999_261128_224256", "2026-11-28", [second], [["EA000009", 2]], ["a"])])   # the run began the day before
+        self.assertEqual([(c["cell"], c["kit"], [(u["use"], u["date"], u["members"]) for u in c["uses"]]) for c in block["cells"]][0],
+                         ("EA000001", "103-483-800", [(1, "2026-11-13", 2), (2, "2026-11-14", 1), (3, "2026-11-17", 1)]))
+        self.assertEqual((rows[0]["cell_use_mean"], rows[1]["cell_use_mean"]), (round(12 / 7, 3), 1.0))
+        page = summary_cohort._batches_html(block, rows, {}, lambda x: summary.Raw(f"<a>{x}</a>"))
+        for needle in ("<h3>Loads</h3>", "<th>instrument run</th>", '<span class="nw">EA000001 (2)</span><br><span class="nw">EA000002 (2)</span>', '<div class="who">', "<h3>SMRT cells</h3>", "<th>use 3</th>",
+                       "cells used more than once", "2026-11-17</span> · 1 member"):
+            self.assertIn(needle, page, needle)
+        data = summary_cohort.explorer_data({"members": rows, "distributions": {}})
+        self.assertEqual([(m["key"], m["v"]) for m in data["metrics"]], [("cell_use_mean", [round(12 / 7, 3), 1.0])])
+        sample = summary._sequencing_html(b, block["movie_use"])
+        for needle in ("SMRT cell and use (7)", "3: EA000001, EA000002, EA000009", "<td>EA000009</td>", second):
+            self.assertIn(needle, sample, needle)
+
+    def test_homozygosity_is_compared_on_the_autosomes(self):
+        """With one X, all of chrX is a run: a total over every chromosome is 100 to 150 Mb larger in an XY sample."""
+        digest = {"small_variants": {"roh": {"total_bp": 990e6, "by_chrom": {"chr1": 60e6, "chr2": 40e6, "chrX": 153e6, "chrY": 23e6}}}}
+        path = next(m[4] for m in summary_cohort.MEMBER_METRICS if m[0] == "roh_total")
+        self.assertEqual(summary_cohort._dig(digest, path), 100e6)
+        self.assertIsNone(summary_cohort._dig({"small_variants": {"roh": {"by_chrom": {}}}}, path))
 
     def test_over_time(self):
         svg = sv.over_time([("a", "2023-10-01", 30.0), ("b", "2023-10-11", 20.0), ("c", "not a date", 1.0)], title="mean depth", digits=1, unit="x", flagged=["b"])
@@ -399,6 +469,35 @@ class ExplorerTest(unittest.TestCase):
             out = json.loads(subprocess.run(["node", str(path)], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out[0], [2, 3.5, 3.5, 1])                                        # ties share the mean rank
         self.assertEqual((out[1], out[2], round(out[3], 6), out[4], out[5]), (1, -1, 0.8, None, None))
+
+
+class ParaphaseAbsentTest(unittest.TestCase):
+    """Paraphase marks its chrY regions failed for coverage in a sample without a Y chromosome (five of 166 on a whole
+    genome): that is the result, not a failure, and no reason to warn about every XX sample."""
+
+    def para(self, sex, y_failed=True, other_failed=False):
+        regions = [{"region": "smn1", "phase_region": "38:chr5:70900000-70960000", "sample_sex": sex, "failed": other_failed, "total_cn": None if other_failed else 4},
+                   {"region": "BPY2", "phase_region": "38:chrY:22984263-23005465", "sample_sex": sex, "failed": y_failed, "total_cn": None if y_failed else 1},
+                   {"region": "PRY", "phase_region": "38:chrY:22490397-22514637", "sample_sex": sex, "failed": y_failed, "total_cn": None if y_failed else 1}]
+        return {"n_regions": 3, "n_failed": sum(1 for r in regions if r["failed"]), "n_with_cn": sum(1 for r in regions if r["total_cn"] is not None), "regions": regions}
+
+    def flags(self, para):
+        digest = {"sample": {"id": "s", "sex_sheet": "FEMALE"}, "stats": {}, "identity": {}, "targeted": {"paraphase": para}}
+        return [(f["code"], f["message"]) for f in summary.qc_flags(digest, dict(summary.DEFAULT_THRESHOLDS))["flags"] if f["code"] == "tool_status"]
+
+    def test_absent_is_not_failed(self):
+        self.assertEqual(sp.paraphase_failed(self.para("female")), [])
+        self.assertEqual(sp.paraphase_failed(self.para("male")), ["BPY2", "PRY"])             # a Y chromosome without reads there is a failure
+        self.assertEqual(sp.paraphase_failed(self.para("female", other_failed=True)), ["smn1"])
+        self.assertEqual(sp.paraphase_failed({}), [])
+        self.assertEqual(self.flags(self.para("female")), [])
+        self.assertEqual(self.flags(self.para("male")), [("tool_status", "Paraphase: 2 of 3 regions failed for coverage (BPY2, PRY)")])
+        self.assertEqual(self.flags(self.para("female", other_failed=True)), [("tool_status", "Paraphase: 1 of 3 regions failed for coverage (smn1)")])
+
+    def test_export_rows(self):
+        from ugc_wgw import export
+        rows = {r["region"]: r for r in export.cn_rows({"s": {"targeted": {"paraphase": self.para("female", other_failed=True)}}})}
+        self.assertEqual([(rows[k]["failed"], rows[k]["absent"], rows[k]["called"]) for k in ("smn1", "BPY2")], [(True, False, False), (False, True, False)])
 
 
 class PagerTest(unittest.TestCase):

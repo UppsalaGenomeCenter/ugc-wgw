@@ -718,8 +718,8 @@ class IdentityTest(unittest.TestCase):
         self.assertIn("<circle", sv.scatter([], [("S1", 0.0, 0.0, "")]))   # one point: a degenerate range is widened
 
     def test_related_hub(self):
-        """A member related to related_hub_min members or more is the anomaly (the 864 cohort's gos_0001, related to 858
-        of 863 with the highest heterozygosity): it fails `related_hub`, its partners are not flagged on its account, and
+        """A member related to related_hub_min members or more is the anomaly (in a cohort of 864, one member related to 858
+        of 863, with the highest heterozygosity): it fails `related_hub`, its partners are not flagged on its account, and
         the pass list keeps them; a real pair among the partners is still handled by sheet order."""
         from ugc_wgw import summary_cohort as sc
         thr = dict(summary.DEFAULT_THRESHOLDS)

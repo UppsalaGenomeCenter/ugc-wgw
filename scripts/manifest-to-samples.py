@@ -5,7 +5,7 @@ Input: one or more CSV or TSV files (delimiter detected from the header line, he
 one row per BAM file, as a sequencing facility or a PLINK-style pedigree export writes them:
 
     project,sample,file,family_id,paternal_id,maternal_id,sex,phenotype
-    study_plates1-8,study_0001,/proj/data/.../m84045_250210_121343_s1.hifi_reads.bc2001.bam,study_0001,0,0,2,0
+    study_plates1-8,study_0001,/proj/data/.../m84999_250210_121343_s1.hifi_reads.bc2001.bam,study_0001,0,0,2,0
 
 Output: one row per sample, tab-separated, with the driver's columns first (`sample_id`, `sex`,
 `hifi_reads`, `fail_reads`, `father_id`, `mother_id`) and every other manifest column kept as

@@ -356,7 +356,7 @@ ugc-wgw samples check S1 S2 --stored  # what registration recorded, without touc
 ```
 
 Both commands show their progress while they read (`inspecting read files
-312/1344 (23%), 1m02s elapsed, about 3m25s left: study_0023 m84045_...bam`,
+312/1344 (23%), 1m02s elapsed, about 3m25s left: study_0023 m84999_...bam`,
 rewritten in place on a terminal, one line every ten seconds otherwise)
 and end with `inspected N read file(s) in T`; with `-v` the yield of every
 sample is logged as it is inspected. A plate of a thousand BAMs takes a few

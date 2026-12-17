@@ -5,6 +5,35 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.2.1
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0.
+
+**A fix for a warning on every sample without a Y chromosome.**
+Paraphase reports its five chrY regions (BPY2, CDY1, CDY2A, HSFY1,
+PRY) as failed for coverage in a female sample, and the pages turned
+that into a `tool_status` warning. Those regions are now counted as
+absent, not failed: in the flag, on the pages and in the export
+(`cn.tsv` has a new last column, `absent`). No task changes: make the
+pages again with `ugc-wgw summary` (each sample's digest is built once
+more).
+
+Also from the first whole-genome pages:
+
+- **Sequencing batches are loads**: the SMRT cells an instrument
+  started together (1.2.0 took every cell for a run). Where the read
+  groups carry them (SMRT Link 26), the instrument's run id and each
+  SMRT cell's own id are read, and a cell that is used again shows as
+  its first, second and third use.
+- **Homozygosity is compared on the autosomes**: with one X chromosome
+  all of chrX counts as one run, which made the total depend on sex.
+
+Also: the explanation of the assembly's chrX and chrY fractions on the
+pages was wrong (the value is both haplotypes' sequence over the
+chromosome's length: about 2 with two X chromosomes).
+
 ## 1.2.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

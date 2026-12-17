@@ -38,7 +38,7 @@ MEMBER_METRICS: list[tuple[str, str, int, str, tuple[str, ...], str | None, str]
     ("block_ng50", "phase block NG50", 0, "", ("phasing", "block_ng50"), None, "min"),
     ("trgt_genotyped", "TRGT loci genotyped", 0, "", ("tandem_repeats", "genotyped"), None, "min"),
     ("cpg", "CpG sites", 0, "", ("methylation", "cpg", "combined"), None, "min"),
-    ("roh_total", "ROH total (bp)", 0, "", ("small_variants", "roh", "total_bp"), None, "min"),
+    ("roh_total", "ROH total, autosomes (bp)", 0, "", ("small_variants", "roh", "by_chrom", "_autosomes"), None, "min"),
     ("chrx_ratio", "chrX / autosomes", 2, "", ("coverage", "ratios", "chrX_ratio"), None, "min"),
     ("chry_ratio", "chrY / autosomes", 3, "", ("coverage", "ratios", "chrY_ratio"), None, "min"),
     ("mito_unexplained", "mitorsaw unexplained fraction", 3, "", ("targeted", "mitorsaw", "fingerprint", "unexplained_fraction"), "mito_unexplained_max", "max"),
@@ -72,6 +72,11 @@ def _dig(doc: object, path: tuple[str, ...]) -> object:
     for key in path:
         if key == "_total" and isinstance(cur, dict):
             vals = [sv.finite(v) for v in cur.get("counts", {}).values()]
+            return sum(vals) if vals else None
+        if key == "_autosomes" and isinstance(cur, dict):
+            # a per-chromosome table summed over chr1 to chr22: with one X, all of chrX (150 Mb) is a run of
+            # homozygosity, and a total over every chromosome is 100 to 150 Mb larger in an XY sample
+            vals = [sv.finite(v) for k, v in cur.items() if k in sp.AUTOSOMES]
             return sum(vals) if vals else None
         if not isinstance(cur, dict):
             return None
@@ -178,29 +183,50 @@ def member_context(cdigest: dict[str, object]) -> dict[str, list[dict[str, objec
     return out
 
 
+def _run_facts(run: str) -> dict[str, object]:
+    """The instrument and the date of a load from its name, a movie without its position (m84999_261113_101058)."""
+    inst, _, stamp = run.partition("_")
+    return {"instrument": inst, "date": f"20{stamp[0:2]}-{stamp[2:4]}-{stamp[4:6]}" if len(stamp) >= 6 and stamp[:6].isdigit() else None}
+
+
 BATCH_METRICS = ("depth_mean", "read_n50", "read_q_median", "block_ng50")   # what a sequencing run is looked at by
 BATCH_MIN_MEMBERS = 3                                                        # a run's median counts among the runs' from this many members
 
 
 def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
-    """The members by sequencing run (instrument, date and time of the run: the read groups of each member's BAM). Per
-    run: its date, instrument, the SMRT cells seen, its members and the median of each BATCH_METRICS among them; `odd`
-    names the metrics in which the run's median lies beyond the other runs' (median ± 3 scaled MADs over the runs of
-    BATCH_MIN_MEMBERS members and more, from four such runs): a batch to look at, not a flag. A member sequenced on
-    several runs is in each. Per instrument: members and runs."""
+    """The members by load: the SMRT cells an instrument started together (the read groups of each member's BAM give
+    its movies; sp.sequencing_runs puts the movies of the cohort into loads). Each member's `runs` is set to its
+    loads. Per load (`runs`): its date, instrument, the instrument's run id where the read groups have it, the cells
+    with each cell's id and use (sp.cell_uses), its members and the median of each BATCH_METRICS among them; `odd`
+    names the metrics in which the load's median lies beyond the other loads' (median ± 3 scaled MADs over the loads
+    of BATCH_MIN_MEMBERS members and more, from four such loads): a batch to look at, not a flag. A member
+    sequenced on several loads is in each. `cells`: every SMRT cell with an id and its uses. Per instrument:
+    members and loads."""
     runs: dict[str, dict[str, object]] = {}
     instruments: dict[str, dict[str, object]] = {}
     without = []
+    records = [c for r in present for c in r.get("seq_cells") or [] if isinstance(c, dict)]  # type: ignore[union-attr]
+    run_ids = {str(c.get("movie")): str(c.get("run_id")) for c in records if c.get("run_id")}
+    cell_of = {str(c.get("movie")): str(c.get("cell_id")) for c in records if c.get("cell_id")}
+    kit_of = {str(c.get("cell_id")): str(c.get("cell_kit") or "") for c in records if c.get("cell_id")}
+    run_of = sp.sequencing_runs(str(m) for r in present for m in r.get("movies") or [])  # type: ignore[union-attr]
+    use_of = sp.cell_uses(cell_of)
     for r in present:
-        if not r.get("runs"):
+        mine: list[str] = []
+        for movie in r.get("movies") or []:  # type: ignore[union-attr]
+            if run_of[str(movie)] not in mine:
+                mine.append(run_of[str(movie)])
+        if r.get("movies") is not None:
+            r["runs"] = mine
+        uses = [use_of[str(m)] for m in r.get("movies") or [] if str(m) in use_of]  # type: ignore[union-attr]
+        r["cell_use_mean"] = round(sum(uses) / len(uses), 3) if uses else None
+        if not mine and not r.get("runs"):
             without.append(str(r["id"]))
             continue
         for run in r["runs"]:  # type: ignore[union-attr]
-            inst, _, stamp = str(run).partition("_")
-            b = runs.setdefault(str(run), {"run": run, "instrument": inst, "date": f"20{stamp[0:2]}-{stamp[2:4]}-{stamp[4:6]}" if len(stamp) >= 6 else None,
-                                           "cells": set(), "members": []})
+            b = runs.setdefault(str(run), {"run": run, **_run_facts(str(run)), "cells": set(), "members": []})
             b["members"].append(str(r["id"]))  # type: ignore[union-attr]
-            b["cells"].update(m for m in r.get("movies") or [] if str(m).startswith(str(run)))  # type: ignore[union-attr]
+            b["cells"].update(str(m) for m in r.get("movies") or [] if run_of.get(str(m)) == run)  # type: ignore[union-attr]
         for inst in str(r.get("instrument") or "").split(", "):
             i = instruments.setdefault(inst, {"instrument": inst, "members": 0, "runs": set()})
             i["members"] += 1  # type: ignore[operator]
@@ -212,7 +238,9 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
         for key in BATCH_METRICS:
             vals = [float(by_id[m][key]) for m in b["members"] if by_id[m].get(key) is not None]  # type: ignore[union-attr, arg-type]
             meds[key] = statistics.median(vals) if vals else None
-        out_runs.append({**b, "cells": sorted(b["cells"]), "n": len(b["members"]), "medians": meds, "odd": []})  # type: ignore[arg-type, call-overload]
+        out_runs.append({**b, "cells": sorted(b["cells"]), "n": len(b["members"]), "medians": meds, "odd": [],  # type: ignore[arg-type, call-overload]
+                         "cell_uses": [[cell_of[m], use_of[m]] for m in sorted(b["cells"]) if m in cell_of],  # type: ignore[arg-type]
+                         "run_ids": sorted({run_ids[m] for m in b["cells"] if m in run_ids})})  # type: ignore[union-attr]
     for key in BATCH_METRICS:
         full = {str(b["run"]): float(b["medians"][key]) for b in out_runs if b["n"] >= BATCH_MIN_MEMBERS and b["medians"][key] is not None}  # type: ignore[index, arg-type]
         _med, _mad, odd = _outliers(full)
@@ -220,14 +248,28 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
             if b["run"] in odd:
                 b["odd"].append(key)  # type: ignore[union-attr]
     out_runs.sort(key=lambda b: (str(b["date"]), str(b["run"])))
-    return {"available": bool(out_runs), "runs": out_runs, "without": without,
+    # the SMRT cells that carry an id: each load of a cell with its movie, run and members
+    by_run = {m: str(b["run"]) for b in out_runs for m in b["cells"]}  # type: ignore[union-attr]
+    members_of: dict[str, list[str]] = {}
+    for r in present:
+        for m in r.get("movies") or []:  # type: ignore[union-attr]
+            members_of.setdefault(str(m), []).append(str(r["id"]))
+    cells: dict[str, dict[str, object]] = {}
+    for movie, cell in cell_of.items():
+        c = cells.setdefault(cell, {"cell": cell, "kit": kit_of.get(cell, ""), "uses": []})
+        c["uses"].append({"use": use_of[movie], "movie": movie, "run": by_run.get(movie), "date": _run_facts(sp.MOVIE_CELL.sub("", movie))["date"],  # type: ignore[union-attr]
+                          "members": len(members_of.get(movie, []))})
+    for c in cells.values():
+        c["uses"].sort(key=lambda u: u["use"])  # type: ignore[union-attr]
+    return {"available": bool(out_runs), "runs": out_runs, "without": without, "movie_use": use_of,
+            "cells": sorted(cells.values(), key=lambda c: (str(c["uses"][0]["date"]), str(c["cell"]))),  # type: ignore[index]
             "instruments": [{**i, "runs": len(i["runs"])} for i in sorted(instruments.values(), key=lambda i: str(i["instrument"]))]}  # type: ignore[arg-type]
 
 
 def _batches_html(block: dict[str, object], present: list[dict[str, object]], dist: dict[str, dict[str, object]], link) -> str:  # type: ignore[no-untyped-def]
-    """The cohort page's "Sequencing batches": the metrics a run is looked at by against the sequencing date, and
-    the runs with their members' medians (a median beyond the other runs' is marked) and a button that marks a
-    run's members in every chart of the page."""
+    """The cohort page's "Sequencing batches": the metrics a load is looked at by against the sequencing date, the
+    loads with their members' medians (a median beyond the other loads' is marked) and a button that marks a load's
+    members in every chart of the page, and the SMRT cells with their uses."""
     runs: list[dict[str, object]] = block.get("runs") or []  # type: ignore[assignment]
     labels = {key: (label, digits, unit) for key, label, digits, unit, _p, _t, _d in MEMBER_METRICS}
     dates = sorted(str(b["date"]) for b in runs if b.get("date"))
@@ -241,29 +283,47 @@ def _batches_html(block: dict[str, object], present: list[dict[str, object]], di
     def med(b: dict[str, object], key: str) -> object:
         _label, digits, unit = labels[key]
         text = sv.fmt(b["medians"].get(key), digits, unit)  # type: ignore[union-attr]
-        return Raw(f'<span class="flag-warn" title="beyond the other runs\' medians">{_esc(text)}</span>') if key in (b.get("odd") or []) else text  # type: ignore[operator]
+        return Raw(f'<span class="flag-warn" title="beyond the other loads\' medians">{_esc(text)}</span>') if key in (b.get("odd") or []) else text  # type: ignore[operator]
 
-    rows = [[b.get("date") or "–", b["run"], b["instrument"], len(b.get("cells") or []), b["n"]] + [med(b, k) for k in BATCH_METRICS]  # type: ignore[arg-type]
-            + [Raw(f'<button type="button" class="dl mark" data-ids="{_esc(" ".join(b["members"]))}">mark</button> '  # type: ignore[arg-type]
-                   + ", ".join(str(link(x)) for x in b["members"][:12]) + (f" and {b['n'] - 12} more" if b["n"] > 12 else ""))] for b in runs]  # type: ignore[index, operator]
+    have_cells = bool(block.get("cells"))
+
+    def uses(b: dict[str, object]) -> Raw:
+        return Raw("<br>".join(f'<span class="nw">{_esc(cell)} ({_esc(use)})</span>' for cell, use in b.get("cell_uses") or []))  # type: ignore[union-attr, misc]
+
+    have_ids = any(b.get("run_ids") for b in runs)
+    rows = [[Raw(f'<span class="nw">{_esc(b.get("date") or "–")}</span>'), b["run"]] + ([", ".join(b.get("run_ids") or [])] if have_ids else [])  # type: ignore[arg-type]
+            + ([] if have_ids else [b["instrument"]]) + [len(b.get("cells") or []), b["n"]]  # type: ignore[arg-type]
+            + ([uses(b)] if have_cells else []) + [med(b, k) for k in BATCH_METRICS]
+            + [Raw(f'<div class="who"><button type="button" class="dl mark" data-ids="{_esc(" ".join(b["members"]))}">mark</button> '  # type: ignore[arg-type]
+                   + ", ".join(str(link(x)) for x in b["members"][:12]) + (f" and {b['n'] - 12} more" if b["n"] > 12 else "") + "</div>")]  # type: ignore[index, operator]
+            for b in runs]
     n_odd = sum(1 for b in runs if b.get("odd"))
     instruments: list[dict[str, object]] = block.get("instruments") or []  # type: ignore[assignment]
     without: list[str] = block.get("without") or []  # type: ignore[assignment]
-    cards = [("sequencing runs", sv.fmt(len(runs))), ("instruments", sv.fmt(len(instruments))), ("first run", dates[0] if dates else "–"),
-             ("last run", dates[-1] if dates else "–"), ("runs with a median apart from the others", sv.fmt(n_odd))]
+    all_cells: list[dict[str, object]] = block.get("cells") or []  # type: ignore[assignment]
+    cards = ([("loads", sv.fmt(len(runs))), ("instruments", sv.fmt(len(instruments))), ("first load", dates[0] if dates else "–"),
+              ("last load", dates[-1] if dates else "–")]
+             + ([("instrument runs", sv.fmt(len({i for b in runs for i in b.get("run_ids") or []})))] if any(b.get("run_ids") for b in runs) else [])  # type: ignore[union-attr]
+             + ([("SMRT cells", sv.fmt(len(all_cells))), ("cells used more than once", sv.fmt(sum(1 for c in all_cells if len(c["uses"]) > 1)))]  # type: ignore[arg-type]
+                if all_cells else [])
+             + [("loads with a median apart from the others", sv.fmt(n_odd))])
     return (_cards(cards)
-            + "<p class='small muted'>From the read groups of each member's BAM: a run is an instrument at a date and time, its SMRT cells share it. A "
-              "member is drawn at its first run's date. What to look for: a step or a drift over time, or one run apart from the others, in a metric "
-              "that should not depend on the day (read quality and length are the sequencing's; depth and phasing follow them). Click a point, or "
-              "a run's <b>mark</b> button, to ring its members in every chart of the page.</p>"
+            + "<p class='small muted'>From the read groups of each member's BAM. A load is the SMRT cells an instrument started together (within "
+              f"{sp.RUN_GAP_HOURS:g} hours of each other): the unit a pool of samples shares. One run of the instrument can hold several loads, when "
+              "its cells are used again a day or more later. A member is drawn at its first load's date. What to look for: a step or a drift over "
+              "time, or one load apart from the others, in a metric that should not depend on the day (read quality and length are the "
+              "sequencing's; depth and phasing follow them). Click a point, or a load's <b>mark</b> button, to ring its members in every chart of "
+              "the page.</p>"
             + f'<div class="grid">{charts}</div>'
-            + "<h3>Runs</h3>"
-            + big_table(["date", "run", "instrument", "cells", "members"] + ["median " + labels[k][0] for k in BATCH_METRICS] + ["who"], rows,
-                        what=f"{len(runs)} sequencing runs")
-            + (f"<p class='small muted'>A median in orange lies beyond the other runs' medians (median ± 3 scaled MADs over the runs with "
-               f"{BATCH_MIN_MEMBERS} members or more, from four such runs): a batch to look at, not a flag.</p>")
-            + ("<h3>Instruments</h3>" + _table(["instrument", "members", "runs"], [[i["instrument"], i["members"], i["runs"]] for i in instruments], cls="")
+            + "<h3>Loads</h3>"
+            + big_table(["date", "load (its first movie)"] + (["instrument run"] if have_ids else ["instrument"]) + ["cells", "members"]
+                        + (["SMRT cell (use)"] if have_cells else [])
+                        + ["median " + labels[k][0] for k in BATCH_METRICS] + ["who"], rows, what=f"{len(runs)} loads")
+            + (f"<p class='small muted'>A median in orange lies beyond the other loads' medians (median ± 3 scaled MADs over the loads with "
+               f"{BATCH_MIN_MEMBERS} members or more, from four such loads): a batch to look at, not a flag.</p>")
+            + ("<h3>Instruments</h3>" + _table(["instrument", "members", "loads"], [[i["instrument"], i["members"], i["runs"]] for i in instruments], cls="")
                if len(instruments) > 1 else "")
+            + (_cells_html(block.get("cells") or []) if have_cells else "")  # type: ignore[arg-type]
             + (f"<p class='small muted'>Without read groups (an input that came as calls, or a header without them): {', '.join(_esc(x) for x in without[:30])}"
                + (f" and {len(without) - 30} more" if len(without) > 30 else "") + ".</p>" if without else ""))
 
@@ -282,13 +342,16 @@ def explorer_data(d: dict[str, object]) -> dict[str, object]:
         if g.get("label") and len(values) >= 2:
             metrics.append({"key": key, "label": g["label"], "digits": int(sv.finite(g.get("digits"))), "unit": g.get("unit") or "",
                             "v": [values.get(m) for m in ids]})
+    use_mean = [r.get("cell_use_mean") for r in present]
+    if sum(1 for v in use_mean if v is not None) >= 2:
+        metrics.append({"key": "cell_use_mean", "label": "mean use of the member's SMRT cells", "digits": 2, "unit": "", "v": use_mean})
     ancestry: dict[str, str] = ((d.get("callsets") or {}).get("cohort_qc") or {}).get("ancestry") or {}  # type: ignore[union-attr, assignment]
     groups: list[dict[str, object]] = [
         {"key": "status", "label": "QC status", "v": [str(r.get("qc_status") or "") for r in present]},
         {"key": "sex", "label": "sex (the one the run used)", "v": [str(r.get("sex_used") or r.get("sex_inferred") or "") for r in present]},
         {"key": "ancestry", "label": "predicted ancestry (cohort_qc)", "v": [ancestry.get(m, "") for m in ids]},
         {"key": "instrument", "label": "instrument", "v": [str(r.get("instrument") or "") for r in present]},
-        {"key": "run", "label": "sequencing run (the first)", "v": [str((r.get("runs") or [""])[0]) for r in present]},  # type: ignore[index]
+        {"key": "run", "label": "load (the member's first)", "v": [str((r.get("runs") or [""])[0]) for r in present]},  # type: ignore[index]
         {"key": "chemistry", "label": "chemistry", "v": [str(r.get("chemistry") or "") for r in present]},
         {"key": "tools", "label": "aligner and caller", "v": [str(r.get("tools") or "") for r in present]}]
     flags = sorted({str(f) for r in present for f in r.get("flags") or []})  # type: ignore[union-attr]
@@ -323,6 +386,25 @@ def render_explorer(d: dict[str, object], *, project_name: str) -> str:
     nav = _nav(f"{cid} · {project_name}", [("sec-plot", "Two metrics")], back)
     return _page(f"{cid} explorer", nav, f"<h1>{_esc(cid)}: explore the members</h1>" + _sec("sec-plot", "Two metrics", body, wide=True),
                  before_script=data_block)
+
+
+def _cells_html(cells: list[dict[str, object]]) -> str:
+    """The SMRT cells by their own id: a cell that is loaded again keeps it, so its movies in order are its uses."""
+    n_uses = max((len(c["uses"]) for c in cells), default=0)  # type: ignore[arg-type]
+    reused = sum(1 for c in cells if len(c["uses"]) > 1)  # type: ignore[arg-type]
+
+    def use(c: dict[str, object], n: int) -> object:
+        u = next((u for u in c["uses"] if u["use"] == n), None)  # type: ignore[union-attr, index]
+        return Raw(f'<span class="nw">{_esc(u["date"])}</span> · {_esc(u["members"])} member{"s" if u["members"] != 1 else ""}') if u else ""
+
+    return ("<h3>SMRT cells</h3>"
+            + big_table(["SMRT cell", "kit", "uses seen"] + [f"use {n}" for n in range(1, n_uses + 1)],
+                        [[c["cell"], c.get("kit") or "–", len(c["uses"])] + [use(c, n) for n in range(1, n_uses + 1)] for c in cells],  # type: ignore[arg-type]
+                        what=f"{len(cells)} SMRT cells")
+            + f"<p class='small muted'>{len(cells)} cells by the id in the read groups (written by SMRT Link 26 and later), {reused} of them loaded more than "
+              "once. A use is counted among the movies this cohort holds: a load whose samples are all elsewhere is not seen, and the count starts later for it. "
+              "A member's metrics are those of all its reads together: when a sample's reads come from several uses, a difference between uses shows "
+              "only as far as the members differ in their mix (the explorer has each member's mean use as a metric).</p>")
 
 
 def cohort_genes(members: dict[str, dict[str, object]]) -> dict[str, object]:
@@ -1223,11 +1305,12 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
         row["karyotype"] = ((m.get("assembly") or {}).get("karyotype") or {}).get("karyotype") if isinstance(m.get("assembly"), dict) else None  # type: ignore[union-attr]
         seq: dict[str, list[str]] = m.get("sequencing") or {}  # type: ignore[assignment]
         row.update({"runs": list(seq.get("runs") or []), "run_date": (seq.get("dates") or [None])[0], "instrument": ", ".join(seq.get("instruments") or []),
-                    "movies": list(seq.get("movies") or []), "chemistry": ", ".join(seq.get("chemistry") or [])})
+                    "movies": list(seq.get("movies") or []), "chemistry": ", ".join(seq.get("chemistry") or []),
+                    "seq_cells": list(seq.get("cells") or [])})
         row["kivvi_kiv2_cn"] = _num((kivvi.get("kiv2") or {}).get("allele_cn"))
         row["kivvi_d4z4_cn"] = _num((kivvi.get("d4z4") or {}).get("allele_cn"))
         para = targeted.get("paraphase", {}) if isinstance(targeted.get("paraphase"), dict) else {}
-        row["paraphase_failed"] = para.get("n_failed")
+        row["paraphase_failed"] = len(sp.paraphase_failed(para)) if para else None
         rows.append(row)
     present = [r for r in rows if r.get("present")]
     distributions: dict[str, object] = {}
@@ -1986,7 +2069,7 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
     n_flagged = sum(1 for r in present if r.get("qc_status") in ("warn", "fail"))
     add("sec-members", "Members",
         big_table(["sample", "sex (sheet)", "sex (coverage)", "sex used", "QC", "flags", "depth", "mapped %", "read N50", "SNVs", "indels",
-                   "Ts/Tv", "SVs", "block NG50", "TRGT genotyped", "ROH total", "KIV-2 CN", "D4Z4 CN"], member_rows,
+                   "Ts/Tv", "SVs", "block NG50", "TRGT genotyped", "ROH (autosomes)", "KIV-2 CN", "D4Z4 CN"], member_rows,
                   what=f"{len(member_rows)} members ({n_flagged} with a QC warning or failure)",
                   row_status=[str(r.get("qc_status") or "") for r in present] + [""] * (len(rows) - len(present)))
         + "<p class='small muted'>Click a header to sort; type in the box to keep the rows that mention the text (an id, a flag, 'fail'); "
@@ -2037,7 +2120,7 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
 
     batches: dict[str, object] = d.get("batches") or {}  # type: ignore[assignment]
     if batches.get("available"):
-        add("sec-batches", "Sequencing batches", _batches_html(batches, present, dist, link))
+        add("sec-batches", "Sequencing batches", _batches_html(batches, present, dist, link), wide=bool(batches.get("cells")))
 
     sheet_counts: dict[str, int] = sex.get("sheet", {})  # type: ignore[assignment]
     inf_counts: dict[str, int] = sex.get("inferred", {})  # type: ignore[assignment]

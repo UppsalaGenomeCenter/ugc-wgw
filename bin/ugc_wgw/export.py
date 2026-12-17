@@ -295,13 +295,14 @@ def cn_rows(digests: dict[str, dict[str, object]]) -> list[dict[str, object]]:
         for r in para.get("regions", []) if isinstance(para.get("regions"), list) else []:
             if not isinstance(r, dict):
                 continue
-            failed = bool(r.get("failed"))
+            absent = sp.paraphase_absent(r)                # chrY in a sample without one: no reads is the result, not a failure
+            failed = bool(r.get("failed")) and not absent
             rows.append({"sample_id": sid, "source": "paraphase", "region": r.get("region"), "genes": r.get("genes"),
                          "phase_region": r.get("phase_region"), "total_cn": r.get("total_cn"), "gene_cn": r.get("gene_cn"),
                          "n_haplotypes": r.get("n_haplotypes"), "two_copy": r.get("two_copy"),
                          "haplotypes_by_gene": ";".join(f"{g}:{n}" for g, n in (r.get("haplotypes_by_gene") or {}).items()),  # type: ignore[union-attr]
-                         "fusions": ";".join(r.get("fusions") or []), "failed": failed,  # type: ignore[arg-type]
-                         "called": not failed and r.get("total_cn") is not None,
+                         "fusions": ";".join(r.get("fusions") or []), "failed": failed, "absent": absent,  # type: ignore[arg-type]
+                         "called": not failed and not absent and r.get("total_cn") is not None,
                          "depth_median": r.get("depth_median"), "depth_p80": r.get("depth_p80"), "genome_depth": r.get("genome_depth")})
         kivvi: dict[str, object] = _dig(m, "targeted", "kivvi") or {}  # type: ignore[assignment]
         for key, region, gene in KIVVI_REGIONS:
@@ -313,7 +314,7 @@ def cn_rows(digests: dict[str, dict[str, object]]) -> list[dict[str, object]]:
             failed = "fail" in status.lower()
             rows.append({"sample_id": sid, "source": "kivvi", "region": region, "genes": gene, "phase_region": "", "total_cn": cn,
                          "gene_cn": None, "n_haplotypes": k.get("n_complete_alleles"), "two_copy": None, "haplotypes_by_gene": "",
-                         "fusions": "", "failed": failed, "called": cn is not None and not failed,
+                         "fusions": "", "failed": failed, "absent": False, "called": cn is not None and not failed,
                          "depth_median": k.get("repeat_depth"), "depth_p80": None, "genome_depth": k.get("genome_depth")})
     return rows
 
@@ -643,7 +644,7 @@ def build(cfg: Config, db: DB, code: CodeInfo, *, cohort_id: str, domains: list[
         elif domain == "cn":
             rows = cn_rows(digests)
             cols = ["sample_id", "source", "region", "genes", "phase_region", "total_cn", "gene_cn", "n_haplotypes", "two_copy",
-                    "haplotypes_by_gene", "fusions", "failed", "called", "depth_median", "depth_p80", "genome_depth"]
+                    "haplotypes_by_gene", "fusions", "failed", "called", "depth_median", "depth_p80", "genome_depth", "absent"]
             emit(domain, "cn", rows, cols, "one row per member and Paraphase region, then kivvi KIV2 and D4Z4 (continuous copy number)")
             tg = targeted_summary(digests, st)
             freq = tg["paraphase"]["freq"]  # type: ignore[index]

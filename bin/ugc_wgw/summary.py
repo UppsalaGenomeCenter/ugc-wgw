@@ -1414,13 +1414,18 @@ def _sequencing_parts(seq: dict[str, object], uses: dict[str, int] | None = None
     per_movie = {m: sp.pool_yields(f for f in files if f.get("movie") == m) for m in {str(f.get("movie")) for f in files if f.get("movie")}}
     total = sum(int(y["bases"]) for y in per_movie.values() if y)  # type: ignore[call-overload]
     have_yield = bool(total) and all(per_movie.get(str(c.get("movie"))) for c in cells) and bool(cells)
+    exact = all(bool(y and y.get("reads_exact")) for y in per_movie.values())
+    all_exact = bool(per_movie) and all(bool(y and y.get("bases_exact")) for y in per_movie.values())   # the index gave every read's length
+    basis = "bases" if all_exact or not exact else "reads"   # what is exact is compared; with nothing exact, the estimated bases
+    whole = sum(int(y[basis]) for y in per_movie.values() if y)  # type: ignore[call-overload]
 
     def held(movie: object) -> list[object]:
         y = per_movie.get(str(movie)) if have_yield else None
         if not y:
             return []
-        return [sv.fmt(y["reads"]), Raw(f'<span data-v="{int(y["bases"])}">{_esc(sv.fmt_bp(y["bases"]))}</span>'),  # type: ignore[call-overload]
-                f"{100 * int(y['bases']) / total:.1f} %", sv.fmt(y["mean_read_length"]), sv.fmt(y["quality"], 1)]  # type: ignore[call-overload]
+        return [sv.fmt(y["reads"]), f"{100 * int(y[basis]) / whole:.1f} %",  # type: ignore[call-overload]
+                Raw(f'<span data-v="{int(y["bases"])}">{_esc(sv.fmt_bp(y["bases"]))}</span>'),  # type: ignore[call-overload]
+                sv.fmt(y["mean_read_length"])] + ([sv.fmt(y.get("n50"))] if all_exact else []) + [sv.fmt(y["quality"], 1)]
 
     cell_rows = [[c.get("movie"), c.get("run_id") or "–", c.get("cell_id"), sv.fmt((uses or {}).get(str(c.get("movie")))) if uses else "–"]
                  + held(c.get("movie")) for c in cells]
@@ -1429,16 +1434,20 @@ def _sequencing_parts(seq: dict[str, object], uses: dict[str, int] | None = None
         for c in cells:
             use = uses.get(str(c.get("movie")))
             if use:
-                by_use[use] = by_use.get(use, 0) + int(per_movie[str(c.get("movie"))]["bases"])  # type: ignore[index, call-overload]
-    use_line = ("<p class='small'>Share of the sample's bases by use of the cell: "
+                by_use[use] = by_use.get(use, 0) + int(per_movie[str(c.get("movie"))][basis])  # type: ignore[index, call-overload]
+    use_line = (f"<p class='small'>Share of the sample's {basis} by use of the cell: "
                 + ", ".join(f"use {u} <b>{100 * b / sum(by_use.values()):.0f}&nbsp;%</b>" for u, b in sorted(by_use.items())) + ".</p>") if len(by_use) > 1 else ""
-    exact = all(bool(y and y.get("reads_exact")) for y in per_movie.values())
     # the files' sum beside the count over the sample's aligned reads: how far the estimate from each file's start is off
     counted, mean_len = sv.finite((reads or {}).get("read_count")), sv.finite((reads or {}).get("read_length_mean"))
     files_reads = sum(int(y["reads"]) for y in per_movie.values() if y)  # type: ignore[call-overload]
-    check = (f" Together the files hold {sv.fmt(files_reads)} reads and {sv.fmt_bp(total)}; the sample's aligned reads are "
-             f"{sv.fmt(counted)} with {sv.fmt_bp(counted * mean_len)} ({100 * total / (counted * mean_len):.0f}&nbsp;% of that in the files' sum)."
-             if have_yield and counted > 0 and mean_len > 0 else "")
+    check = ""
+    if have_yield and counted > 0 and mean_len > 0 and all_exact:
+        check = (f" The files hold {sv.fmt(files_reads)} reads and {sv.fmt_bp(total)}; the sample's aligned reads are {sv.fmt(counted)} "
+                 f"with {sv.fmt_bp(counted * mean_len)}.")
+    elif have_yield and counted > 0 and mean_len > 0:
+        check = (f" <b>How far off:</b> the files hold {sv.fmt(files_reads)} reads, the sample's aligned reads are {sv.fmt(counted)}; "
+                 f"the bases estimated for the files are {sv.fmt_bp(total)}, the aligned reads have {sv.fmt_bp(counted * mean_len)}: "
+                 f"the estimate is {100 * total / (counted * mean_len):.0f}&nbsp;% of what is there.")
 
     def join(key: str) -> str:
         return ", ".join(str(x) for x in seq.get(key) or []) or "–"  # type: ignore[union-attr]
@@ -1452,14 +1461,20 @@ def _sequencing_parts(seq: dict[str, object], uses: dict[str, int] | None = None
         + "<p class='small muted'>From the read groups of the sample's BAM. A movie is one load of one SMRT cell; on the cohort page the members are grouped by load.</p></div>")
     movies = ((("<details" + (" open" if have_yield else "") + "><summary>"
             + _esc(f"Each movie's run, SMRT cell and use ({len(cell_rows)})" + (", and what the sample got from it" if have_yield else "")) + "</summary>"
-            + _table(["movie", "run", "SMRT cell", "use"] + (["reads", "bases", "share", "mean read length", "read quality"] if have_yield else []),
+            + _table(["movie", "run", "SMRT cell", "use"]
+                     + ((["reads", f"share of {basis}", "bases", "mean read length", "read N50", "read quality"] if all_exact else
+                         ["reads", f"share of {basis}", "bases, estimated", "read length, first reads", "read quality, first reads"]) if have_yield else []),
                      cell_rows, cls="sortable" if have_yield else "")
             + use_line
             + "<p class='small muted'>A cell that is loaded again keeps its id. The use is counted by the cohort among the movies it holds"
             + ("" if uses else "; this page was made without one") + "."
-            + ((" Reads, bases and quality are those of the sample's read files as they were registered: the read count is "
-                + ("exact (from each file's index)" if exact else "estimated from the file's size where it has no .pbi index")
-                + ", the bases are the reads times the mean length of the file's first 1,000 reads, the quality is the median of those reads."
+            + ((" The figures are those of the sample's read files as the project recorded them"
+                + (", all exact: each file's index holds every read's length and quality (the quality is the file's median)."
+                   if all_exact else
+                   ": the read count is " + ("exact (from each file's index)" if exact else "estimated from the file's size where it has no .pbi index")
+                   + "; the bases are the reads times the mean length of the file's first 1,000 reads and the quality is the median of those reads, "
+                     "both estimates, since a file's first reads are not typical of it (ugc-wgw samples check of this version takes them from the "
+                     "index, exactly, where there is one).")
                 + check)
                if have_yield else "")
             + "</p></details>") if cell_rows else ""))

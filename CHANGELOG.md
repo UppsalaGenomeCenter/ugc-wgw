@@ -5,6 +5,28 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.3.1
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. Driver only: no workflow changes, nothing computes, no digest is
+built again.
+
+**A read file's bases, read N50 and read quality are exact where its
+`.pbi` index has them.** 1.3.0 estimated them from each file's first
+1,000 reads; on whole genomes those reads turned out 7 to 20 % longer
+than the file, differently from file to file. The index that SMRT Link
+26 writes holds every read's length and quality, and `ugc-wgw samples
+add` and `samples check` now read them from it.
+
+- The uses of a SMRT cell are compared by what is exact: bases where
+  every file's are, reads where only the counts are, estimated bases
+  otherwise. The pages say which and mark every estimate; the tables
+  gain the read N50.
+- A project whose files were registered without being read has no
+  record: the cohort page says so and names `samples check`.
+- An existing project: one `ugc-wgw samples check`, then `summary`.
+
 ## 1.3.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

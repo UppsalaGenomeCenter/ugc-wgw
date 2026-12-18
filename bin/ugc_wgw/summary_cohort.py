@@ -206,9 +206,12 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
     Where the project has each member's read files per movie (`seq_inputs`: sp.input_yields), the reads are followed
     through: every load and every use of a cell gets the bases, the mean read length and the read quality of the
     cohort's members there; `by_use` compares the first, second and third uses over all cells; each member gets
-    `use_share` (its bases by use) and its `cell_use_mean` weighted by bases (`cell_use_weighted`). `by_use`: per use
-    the cells, the bases, `bases_per_sample` (what one sample got from one use of a cell, the mean over samples and
-    cells) and `ratio_first` over `pairs` (above)."""
+    `use_share` (its reads or bases by use, see `yield_basis`) and its `cell_use_mean` weighted the same way
+    (`cell_use_weighted`). `by_use`: per use the cells, the reads and bases, `reads_per_sample` and
+    `bases_per_sample` (what one sample got from one use of a cell, the mean over samples and cells) and
+    `ratio_first` over `pairs` (below). `yield_basis`: "bases" when every file's index gave its bases exactly
+    (`yield_bases_exact`), "reads" when only the read counts are exact, "bases" (estimated) otherwise;
+    `yield_basis_exact` says whether what is compared is exact."""
     runs: dict[str, dict[str, object]] = {}
     instruments: dict[str, dict[str, object]] = {}
     without = []
@@ -227,6 +230,16 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
             if pooled:
                 held.setdefault(str(r["id"]), {})[movie] = pooled
     movie_yield = {m: sp.pool_yields(h[m] for h in held.values() if m in h) for m in {m for h in held.values() for m in h}}
+    # What the uses are compared by. With a .pbi that holds every read's length the bases are exact: by bases. With
+    # only the read count exact, by reads: the bases are then an estimate from each file's first reads, which on the
+    # first whole genomes ran 7 to 20 % long, differently from file to file. With neither, by the estimated bases.
+    every = [y for own_files in held.values() for y in own_files.values()]
+    if every and all(bool(y.get("bases_exact")) for y in every):
+        basis, basis_exact = "bases", True
+    elif every and all(bool(y.get("reads_exact")) for y in every):
+        basis, basis_exact = "reads", True
+    else:
+        basis, basis_exact = "bases", False
     for r in present:
         mine: list[str] = []
         for movie in r.get("movies") or []:  # type: ignore[union-attr]
@@ -241,7 +254,7 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
             by: dict[int, int] = {}
             for m in own:
                 if m in use_of:
-                    by[use_of[m]] = by.get(use_of[m], 0) + int(own[m]["bases"])  # type: ignore[call-overload]
+                    by[use_of[m]] = by.get(use_of[m], 0) + int(own[m][basis])  # type: ignore[call-overload]
             total = sum(by.values())
             if total:
                 r["use_share"] = {str(u): round(b / total, 4) for u, b in sorted(by.items())}
@@ -293,23 +306,25 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
     # sample: what one sample got from one use of a cell, and for the samples with reads from the first and from a
     # later use of the same cell the later over the first (`ratio_first`, the median over those pairs).
     by_use: list[dict[str, object]] = []
-    got: dict[tuple[str, str], dict[int, int]] = {}   # (member, cell) -> use -> bases
+    got: dict[tuple[str, str], dict[int, dict[str, object]]] = {}   # (member, cell) -> use -> what the member holds
     for member, own in held.items():
         for m, y in own.items():
             if m in use_of:
-                got.setdefault((member, cell_of[m]), {})[use_of[m]] = int(y["bases"])  # type: ignore[call-overload]
+                got.setdefault((member, cell_of[m]), {})[use_of[m]] = y
     for use in sorted({u for u in use_of.values()}):
         rows = [movie_yield[m] for m, u in use_of.items() if u == use and movie_yield.get(m)]
         pooled = sp.pool_yields(rows)  # type: ignore[arg-type]
         if pooled:
             shares = [g[use] for g in got.values() if use in g]
-            ratios = [g[use] / g[1] for g in got.values() if use in g and g.get(1)]
+            ratios = [int(g[use][basis]) / int(g[1][basis]) for g in got.values() if use in g and g.get(1) and int(g[1][basis])]  # type: ignore[call-overload]
             by_use.append({"use": use, "cells": len(rows), **pooled, "samples": len(shares),
-                           "bases_per_sample": round(sum(shares) / len(shares)) if shares else None,
+                           "reads_per_sample": round(sum(int(s["reads"]) for s in shares) / len(shares)) if shares else None,  # type: ignore[call-overload]
+                           "bases_per_sample": round(sum(int(s["bases"]) for s in shares) / len(shares)) if shares else None,  # type: ignore[call-overload]
                            "pairs": len(ratios) if use > 1 else None,
                            "ratio_first": round(statistics.median(ratios), 4) if ratios and use > 1 else None})
     return {"available": bool(out_runs), "runs": out_runs, "without": without, "movie_use": use_of,
-            "by_use": by_use, "yield_members": len(held), "yield_exact": all(bool(y and y.get("reads_exact")) for y in movie_yield.values()),
+            "by_use": by_use, "yield_members": len(held), "yield_basis": basis, "yield_basis_exact": basis_exact,
+            "yield_bases_exact": bool(every) and all(bool(y.get("bases_exact")) for y in every), "yield_exact": all(bool(y and y.get("reads_exact")) for y in movie_yield.values()),
             "cells": sorted(cells.values(), key=lambda c: (str(c["uses"][0]["date"]), str(c["cell"]))),  # type: ignore[index]
             "instruments": [{**i, "runs": len(i["runs"])} for i in sorted(instruments.values(), key=lambda i: str(i["instrument"]))]}  # type: ignore[arg-type]
 
@@ -397,15 +412,16 @@ def explorer_data(d: dict[str, object]) -> dict[str, object]:
             metrics.append({"key": key, "label": g["label"], "digits": int(sv.finite(g.get("digits"))), "unit": g.get("unit") or "",
                             "v": [values.get(m) for m in ids]})
     use_mean = [r.get("cell_use_mean") for r in present]
+    basis = str((d.get("batches") or {}).get("yield_basis") or "bases")  # type: ignore[union-attr]
     if sum(1 for v in use_mean if v is not None) >= 2:
         weighted = any(r.get("cell_use_weighted") for r in present)
-        metrics.append({"key": "cell_use_mean", "label": "mean use of the member's bases" if weighted else "mean use of the member's SMRT cells",
+        metrics.append({"key": "cell_use_mean", "label": f"mean use of the member's {basis}" if weighted else "mean use of the member's SMRT cells",
                         "digits": 2, "unit": "", "v": use_mean})
     for use in sorted({u for r in present for u in (r.get("use_share") or {})}):  # type: ignore[union-attr]
         share = [round(100 * float(r["use_share"][use]), 2) if use in (r.get("use_share") or {}) else (0.0 if r.get("use_share") else None)  # type: ignore[index, operator]
                  for r in present]
         if sum(1 for v in share if v is not None) >= 2:
-            metrics.append({"key": f"use_share_{use}", "label": f"bases from use {use} of a SMRT cell (%)", "digits": 1, "unit": "%", "v": share})
+            metrics.append({"key": f"use_share_{use}", "label": f"{basis} from use {use} of a SMRT cell (%)", "digits": 1, "unit": "%", "v": share})
     ancestry: dict[str, str] = ((d.get("callsets") or {}).get("cohort_qc") or {}).get("ancestry") or {}  # type: ignore[union-attr, assignment]
     groups: list[dict[str, object]] = [
         {"key": "status", "label": "QC status", "v": [str(r.get("qc_status") or "") for r in present]},
@@ -462,7 +478,7 @@ def _cells_html(cells: list[dict[str, object]], block: dict[str, object] | None 
             return ""
         y = u.get("held")
         return Raw(f'<span class="nw">{_esc(u["date"])}</span> · {_esc(u["members"])} member{"s" if u["members"] != 1 else ""}'
-                   + (f' · <span class="nw">{int(y["bases"]) / 1e9:.1f} Gb</span>' if y else ""))
+                   + (f' · <span class="nw">{"" if y.get("bases_exact") else "≈ "}{int(y["bases"]) / 1e9:.1f} Gb</span>' if y else ""))
 
     compared = ""
     if by_use:
@@ -471,21 +487,38 @@ def _cells_html(cells: list[dict[str, object]], block: dict[str, object] | None 
                 return "–"
             return f"{100 * float(u['ratio_first']):.0f} % ({u['pairs']})" if u.get("ratio_first") is not None else "no sample with both"  # type: ignore[arg-type]
 
+        basis = str((block or {}).get("yield_basis") or "bases")
+        all_exact = bool((block or {}).get("yield_bases_exact"))
+        est = "" if all_exact else ", estimated"
         compared = ("<h3>The uses compared</h3>"
-                    + _table(["use", "cells", "bases in all (Gb)", "bases a sample and cell (Gb)", "same sample and cell, against its first use (pairs)",
-                              "mean read length", "read quality"],
-                             [[u["use"], u["cells"], f"{int(u['bases']) / 1e9:.1f}",  # type: ignore[call-overload]
+                    + _table(["use", "cells", "reads in all", "reads a sample and cell", f"bases a sample and cell (Gb{est})",
+                              f"same sample and cell, {basis} against its first use (pairs)", f"mean read length{est}"]
+                             + (["read N50"] if all_exact else []) + [f"read quality{est}"],
+                             [[u["use"], u["cells"], sv.fmt(u["reads"]), sv.fmt(u.get("reads_per_sample")),
                                f"{int(u['bases_per_sample']) / 1e9:.2f}" if u.get("bases_per_sample") else "–", ratio(u),  # type: ignore[call-overload]
-                               sv.fmt(u["mean_read_length"]), sv.fmt(u.get("quality"), 1)] for u in by_use], cls="")
+                               sv.fmt(u["mean_read_length"])] + ([sv.fmt(u.get("n50"))] if all_exact else []) + [sv.fmt(u.get("quality"), 1)]
+                              for u in by_use], cls="")
                     + f"<p class='small muted'>What the read files of this cohort's members hold, from the project's record of {_esc((block or {}).get('yield_members'))} "
                       "members' inputs. Reads that belong to nobody here (a sample of the pool that is not in the cohort, reads without a barcode) are not counted, "
-                      "so a cell's bases are those of its samples in this cohort and not its output, and the uses are compared within a sample: "
-                      "<b>bases a sample and cell</b> is what one sample got from one use of a cell (the mean), and the next column takes every sample with reads "
+                      "so a cell's figures are those of its samples in this cohort and not its output, and the uses are compared within a sample: "
+                      "<b>a sample and cell</b> is what one sample got from one use of a cell (the mean), and the comparison takes every sample with reads "
                       "from the first and from this use of the same cell and gives the later over the first, the median over those pairs. "
-                      "The read count of a file is "
-                    + ("exact (from its index)" if (block or {}).get("yield_exact") else "exact where a .pbi index lies beside it and estimated from its size where not")
-                    + "; the bases are the reads times the mean length of the file's first 1,000 reads, and the read quality is the median of those reads "
-                      "(<code>ugc-wgw samples check</code> reads the files again). The explorer has each member's share of bases from every use as a metric.</p>")
+                    + ("<b>Every figure is exact</b>: each file's index (.pbi) holds the length and the quality of every read, so the bases are counted, "
+                       "the read N50 and the read quality (the median) are each file's own, here averaged over the files by their reads, and the comparison "
+                       "and the members' shares are by bases. "
+                       if all_exact else
+                       ("<b>The read counts are exact</b> (from each file's index), so the comparison and the members' shares are by reads. "
+                        if basis == "reads" else
+                        "A file's read count is exact where a .pbi index lies beside it and estimated from its size where not; here some are estimated, "
+                        "so the comparison and the members' shares are by bases. ")
+                       + "<b>Bases, read length and read quality are estimates</b> from each file's first 1,000 reads, which are not typical of the file "
+                         "(on the first whole genomes they ran 7 to 20 % long, differently from file to file): read them as a hint. Where the files have "
+                         "a .pbi index, <code>ugc-wgw samples check</code> of this version reads every read's length and quality from it and they become exact. ")
+                    + f"The explorer has each member's share of {basis} from every use as a metric.</p>")
+    elif block is not None and not block.get("yield_members"):
+        compared = ("<p class='small muted'>The uses cannot be compared yet: the project has no record of what the members' read files hold "
+                    "(they were registered without being read). <code>ugc-wgw samples check</code> reads the head of every file and its index, "
+                    "a second or two a file, and the next summary follows each sample's reads through the uses.</p>")
 
     return ("<h3>SMRT cells</h3>"
             + big_table(["SMRT cell", "kit", "uses seen"] + [f"use {n}" for n in range(1, n_uses + 1)],

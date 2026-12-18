@@ -52,7 +52,8 @@ yield estimate (chapter 05). Floors: `config.json` `input_thresholds`.
 | `--json`, `--tsv` | Output format. |
 
 One row per registered read file (sample, kind, file, size, reads, bases,
-quality, movie, status); the files are read again and the record refreshed; warnings
+n50, quality, movie, status; `~` before an estimate); the files are read
+again and the record refreshed; warnings
 and problems on stderr; exit 1 when a file has a problem.
 
 ### `ugc-wgw samples remove <ID>...`

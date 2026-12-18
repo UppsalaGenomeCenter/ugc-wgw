@@ -348,8 +348,9 @@ profile checks its inputs alike (applied at `init` since 0.20.0; earlier
 versions accepted the key in a profile and left the defaults in place). They
 warn, they never refuse: a low-coverage sample stays registered and the
 analyst decides. `0` disables a floor. What was found (bytes, reads, bases,
-movies, and since 1.3.0 the median read quality of the file's first reads)
-is kept with the sample record and shown by:
+movies; since 1.3.1, where a `.pbi` index lies beside the BAM, the exact
+bases, the read N50 and the median read quality from it) is kept with the
+sample record and shown by:
 
 ```bash
 ugc-wgw samples check                 # read every registered file again; exit 1 on a problem
@@ -367,7 +368,8 @@ Run `samples check` when a sheet was registered with `--no-check` before the
 data landed, or when files were re-copied: it refreshes the record. The
 pages use the record to follow a sample's reads through the uses of its
 SMRT cells (chapter 14, "Sequencing batches"); a project registered before
-1.3.0 gets the read quality per file by one `samples check`. `submit`
+1.3.1 gets the exact figures per file by one `samples check`. In its table
+a `~` marks an estimate. `submit`
 repeats the cheap part of the check (present, same size as registered, end
 marker in place) just before each run that reads raw BAMs starts (chapter
 06).

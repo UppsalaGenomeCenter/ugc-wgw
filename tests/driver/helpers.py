@@ -118,12 +118,16 @@ def bam_bytes(*, reads: int = 10, read_len: int = 1000, movie: str = "m84000_240
 
 def write_bam(path: pathlib.Path, **kw: object) -> pathlib.Path:
     """Write `bam_bytes(**kw)` to path; `truncated=True` cuts the file short (no EOF marker), `empty=True`
-    writes zero bytes, `pbi_reads=N` adds a `.pbi` index declaring N reads."""
+    writes zero bytes, `pbi_reads=N` adds a `.pbi` index declaring N reads (its header alone, as an index cut short
+    would be), `pbi_lengths=[...]` a whole index with those read lengths and `pbi_quality=[...]` their accuracies
+    (0.999 each when not given)."""
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     truncated = bool(kw.pop("truncated", False))
     empty = bool(kw.pop("empty", False))
     pbi_reads = kw.pop("pbi_reads", None)
+    pbi_lengths = kw.pop("pbi_lengths", None)
+    pbi_quality = kw.pop("pbi_quality", None)
     data = b"" if empty else bam_bytes(**kw)  # type: ignore[arg-type]
     if truncated:
         data = data[: max(1, len(data) * 2 // 3)]
@@ -131,6 +135,13 @@ def write_bam(path: pathlib.Path, **kw: object) -> pathlib.Path:
     if pbi_reads is not None:
         pbi = b"PBI\x01" + struct.pack("<I", 0x00000301) + struct.pack("<H", 0) + struct.pack("<I", int(pbi_reads)) + bytes(18)
         pathlib.Path(str(path) + ".pbi").write_bytes(bgzf_block(pbi) + BGZF_EOF)
+    if pbi_lengths is not None:
+        n = len(pbi_lengths)  # type: ignore[arg-type]
+        quality = list(pbi_quality) if pbi_quality is not None else [0.999] * n  # type: ignore[call-overload]
+        body = (b"PBI\x01" + struct.pack("<IHI", 0x00040000, 4, n) + bytes(18)
+                + struct.pack(f"<{n}i", *([0] * n)) + struct.pack(f"<{n}i", *([0] * n)) + struct.pack(f"<{n}i", *pbi_lengths)  # type: ignore[misc]
+                + struct.pack(f"<{n}i", *range(n)) + struct.pack(f"<{n}f", *quality) + bytes(n) + struct.pack(f"<{n}q", *([0] * n)))
+        pathlib.Path(str(path) + ".pbi").write_bytes(b"".join(bgzf_block(body[i:i + 65280]) for i in range(0, len(body), 65280)) + BGZF_EOF)
     return path
 
 

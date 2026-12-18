@@ -341,37 +341,48 @@ def sequencing_runs(movies: Iterable[str]) -> dict[str, str]:
 def input_yields(paths: Iterable[str], input_info: dict[str, dict[str, object]]) -> list[dict[str, object]]:
     """What the project recorded about a sample's read files at registration (bam.inspect; `samples check` reads
     them again), one row per file: its movie (None when the file holds several: its reads cannot be told apart
-    then), reads (`reads_exact` with a .pbi beside the file, else estimated from its size), bases (reads times the
-    mean length of the first records), and the median read quality of those records when they carry it. The file's
-    name is not kept."""
+    then), reads, bases, the read N50 and the median read quality. With a .pbi beside the file the reads are exact
+    (`reads_exact`), and where the index holds every read's length and quality so are the bases, the N50 and the
+    quality (`bases_exact`); otherwise the reads are estimated from the file's size, the bases are the reads times
+    the mean length of the file's first records, the quality is the median of those records and there is no N50.
+    The file's name is not kept."""
     out: list[dict[str, object]] = []
     for path in paths:
         info = input_info.get(path) or {}
         if not info.get("reads") or not info.get("bases"):
             continue
         movies = [str(m) for m in info.get("movies") or []]  # type: ignore[union-attr]
+        exact = bool(info.get("bases_exact"))
         out.append({"movie": movies[0] if len(movies) == 1 else None, "reads": int(info["reads"]), "bases": int(info["bases"]),  # type: ignore[call-overload]
-                    "reads_exact": bool(info.get("reads_exact")), "quality": info.get("quality_sampled")})
+                    "reads_exact": bool(info.get("reads_exact")), "bases_exact": exact, "n50": info.get("read_n50") if exact else None,
+                    "quality": info.get("quality_median") if exact and info.get("quality_median") is not None else info.get("quality_sampled")})
     return out
 
 
 def pool_yields(rows: Iterable[dict[str, object]]) -> dict[str, object] | None:
-    """Rows of input_yields (or of this function) as one: reads, bases, the mean read length, the read quality as
-    the mean of the rows' medians weighted by their reads, and whether every read count is exact."""
-    reads = bases = q_reads = 0
-    q_sum, exact, n = 0.0, True, 0
+    """Rows of input_yields (or of this function) as one: reads, bases, the mean read length, the read N50 and the
+    read quality as the means of the rows' values weighted by their reads, and whether every read count and every
+    base count is exact."""
+    reads = bases = q_reads = n50_reads = 0
+    q_sum = n50_sum = 0.0
+    exact = bases_exact = True
+    n = 0
     for r in rows:
         n += 1
         reads += int(r["reads"])  # type: ignore[call-overload]
         bases += int(r["bases"])  # type: ignore[call-overload]
         exact = exact and bool(r.get("reads_exact"))
+        bases_exact = bases_exact and bool(r.get("bases_exact"))
         if r.get("quality") is not None:
             q_sum += float(r["quality"]) * int(r["reads"])  # type: ignore[arg-type, call-overload]
             q_reads += int(r["reads"])  # type: ignore[call-overload]
+        if r.get("n50") is not None:
+            n50_sum += float(r["n50"]) * int(r["reads"])  # type: ignore[arg-type, call-overload]
+            n50_reads += int(r["reads"])  # type: ignore[call-overload]
     if not n or not reads:
         return None
-    return {"reads": reads, "bases": bases, "mean_read_length": round(bases / reads), "reads_exact": exact,
-            "quality": round(q_sum / q_reads, 2) if q_reads else None}
+    return {"reads": reads, "bases": bases, "mean_read_length": round(bases / reads), "reads_exact": exact, "bases_exact": bases_exact,
+            "n50": round(n50_sum / n50_reads) if n50_reads else None, "quality": round(q_sum / q_reads, 2) if q_reads else None}
 
 
 def cell_uses(cell_of: dict[str, str]) -> dict[str, int]:

@@ -10,10 +10,12 @@ into errors and warnings, and `preflight.py` repeats the cheap part before a run
 """
 from __future__ import annotations
 
+import array
 import gzip
 import math
 import statistics
 import struct
+import sys
 import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -46,6 +48,9 @@ class BamInfo:
     reads_exact: bool = False
     pbi: bool = False
     quality_sampled: float | None = None   # median read quality (Phred, from the rq tag) of the sampled records, when they carry it
+    bases_exact: bool = False              # the .pbi gave every read's length: bases, read_n50 and quality_median are the file's
+    read_n50: int | None = None
+    quality_median: float | None = None    # median read quality (Phred) over every read of the file, from the .pbi
     problems: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -87,6 +92,50 @@ def has_eof_marker(path: Path) -> bool:
             return fh.read(len(EOF_BLOCK)) == EOF_BLOCK
     except OSError:
         return False
+
+
+def pbi_stats(path: Path) -> dict[str, object] | None:
+    """What a PacBio index next to the BAM says about every read of the file: {reads, bases, n50, quality}. The
+    index's basic data are columns of n values each (read group, qStart, qEnd, hole number as int32, read quality
+    as float32); for HiFi reads qStart is 0 and qEnd the read's length (pbi 4.0, SMRT Link 26: seen on the campaign's
+    files), and the read quality is the rq tag. None when there is no index, it cannot be read to the end of the
+    quality column, or a read has no length in it (an index that does not keep them): the caller estimates then.
+    `quality` is the median as Phred, None when the column holds no accuracies."""
+    pbi = Path(str(path) + ".pbi")
+    if not pbi.is_file():
+        return None
+    try:
+        with gzip.open(pbi, "rb") as fh:
+            head = fh.read(32)
+            if len(head) < 32 or head[:4] != PBI_MAGIC:
+                return None
+            n, = struct.unpack("<I", head[10:14])
+            if n == 0:
+                return None
+            cols = []
+            for code in ("i", "i", "i", "i", "f"):
+                a = array.array(code)
+                a.frombytes(fh.read(a.itemsize * n))
+                if len(a) != n:
+                    return None
+                if sys.byteorder != "little":
+                    a.byteswap()
+                cols.append(a)
+    except (OSError, EOFError, zlib.error, ValueError):
+        return None
+    lengths = sorted((e - s for s, e in zip(cols[1], cols[2])), reverse=True)
+    if lengths[-1] <= 0:
+        return None
+    bases = sum(lengths)
+    run, n50 = 0, lengths[0]
+    for x in lengths:
+        run += x
+        if 2 * run >= bases:
+            n50 = x
+            break
+    accuracies = sorted(x for x in cols[4] if 0.0 <= x <= 1.0)
+    quality = round(phred(accuracies[(len(accuracies) - 1) // 2]), 1) if len(accuracies) == n else None
+    return {"reads": n, "bases": bases, "n50": n50, "quality": quality}
 
 
 def pbi_reads(path: Path) -> int | None:
@@ -303,14 +352,19 @@ def inspect(path: Path, *, sample_records: int = SAMPLE_RECORDS) -> BamInfo:
     if n == 0:
         info.problems.append("no reads (header only)")
         return info
-    exact = pbi_reads(path)
+    stats = pbi_stats(path)
+    exact = int(stats["reads"]) if stats else pbi_reads(path)  # type: ignore[call-overload]
     if exact is not None:
         info.pbi, info.reads, info.reads_exact = True, exact, True
     elif at_end:
         info.reads, info.reads_exact = n, True
     else:
         info.reads = int(st.st_size / (consumed / n)) if consumed else n
-    info.bases = int(info.reads * (bases / n))
+    if stats:   # every read's length and quality are in the index: nothing is estimated
+        info.bases, info.bases_exact, info.read_n50 = int(stats["bases"]), True, int(stats["n50"])  # type: ignore[call-overload]
+        info.quality_median = stats["quality"]  # type: ignore[assignment]
+    else:
+        info.bases = int(info.reads * (bases / n))
     if info.aligned:
         info.warnings.append(f"aligned input ({info.n_ref} reference sequences): upstream strips the alignments "
                              "and disables alignment chunking")

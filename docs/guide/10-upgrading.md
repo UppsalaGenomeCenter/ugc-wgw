@@ -528,11 +528,15 @@ project recorded about each read file at registration.
   driver's database layout differs from the project's (a release's
   notes say so). Move the project (`upgrade`) when its runs have
   finished.
-- **Read quality per file** is recorded from 1.3.0 on. For samples
-  registered before: `$W13 --project <project> samples check` reads
-  the head of every file again (a second or two a file) and the next
-  `summary` shows it. It can wait; without it the quality column is
-  empty and everything else is there.
+- **Exact figures per file from 1.3.1 on.** Where a `.pbi` index lies
+  beside a BAM, `samples check` takes every read's length and quality
+  from it: bases, read N50 and read quality per file are exact, and
+  the uses are compared by bases. 1.3.0 estimated them from each
+  file's first 1,000 reads, which on whole genomes were 7 to 20 %
+  longer than the file. For a project registered before 1.3.1 (or
+  registered without reading the files, which leaves no record at
+  all): `$W13 --project <project> samples check` once, under a second
+  a file beyond the file system's own time, then `summary`.
 - **Where the numbers come from, and how exact they are:** chapter 14.
 
 ## When to re-initialise instead

@@ -179,32 +179,43 @@ sample was registered says how the reads divide: a file is one movie,
 so one use of one cell. Without any further computation the pages show
 
 - on the cohort page, **the uses compared**: per use the cells, the
-  bases of the cohort's members, **bases a sample and cell** (what one
-  sample got from one use of a cell, the mean), and for every sample
-  with reads from the first and from a later use of the same cell the
-  later over the first (the median over those pairs, with their
-  number): the one figure that does not depend on which samples of a
-  pool are in the cohort. Mean read length and read quality per use
-  are beside it. The loads table and the SMRT cells table carry the
-  bases too;
+  reads and bases of the cohort's members, what one sample got from
+  one use of a cell (the mean), and for every sample with reads from
+  the first and from a later use of the same cell the later over the
+  first (the median over those pairs, with their number): the one
+  figure that does not depend on which samples of a pool are in the
+  cohort. Mean read length, read N50 and read quality per use stand
+  beside it;
 - on the sample page, under Reads: each movie with its run, cell and
-  use, the reads, bases and share of the sample's bases it gave, the
-  mean read length and read quality, and the sample's share by use
-  ("use 1 36 %, use 2 34 %, use 3 30 %");
-- in the explorer: each member's share of bases from every use, and
-  its mean use weighted by bases, as metrics.
+  use, its reads, bases, mean read length, N50 and read quality, its
+  share of the sample, and the sample's share by use ("use 1 40 %,
+  use 2 39 %, use 3 21 %");
+- in the explorer: each member's share from every use, and its mean
+  use weighted the same way, as metrics.
 
-How good the numbers are: a file's read count is exact when a `.pbi`
-index lies beside it and estimated from its size when not; its bases
-are the reads times the mean length of its **first 1,000 reads**, and
-its read quality is the median of those reads. The first reads of a
-file come from one edge of the cell, so the length and the quality
-are estimates; the sample page sets the files' sum beside the count
-over the sample's aligned reads, which shows how far off they are.
-The read quality is recorded from 1.3.0 on: for samples registered
-before, `ugc-wgw samples check` reads the files again (a second or
-two a file) and the next `summary` has it. No digest is built again
-for any of this.
+**What is exact and what is not** depends on the `.pbi` index beside
+each BAM, and the pages say which of three cases a cohort is in:
+
+| The files have | Reads | Bases, read length, N50, quality | Compared by |
+|---|---|---|---|
+| a `.pbi` with every read's length and quality (SMRT Link 26 writes it) | exact | exact (the quality is a file's median) | bases |
+| a `.pbi` without them, or a record made by 1.3.0 | exact | estimated, no N50 | reads |
+| no `.pbi` | estimated from the file's size | estimated, no N50 | bases, estimated |
+
+An estimate is the reads times the mean length of a file's first 1,000
+reads, and the median quality of those. A file's first reads are not
+typical of it: on the first whole genomes they were 7 to 20 % longer
+than the file's mean, differently from file to file, so an estimate is
+a hint and no more. In that case a sample's page says how far off the
+bases are: the files' sum beside the count over the sample's aligned
+reads.
+
+The record is made when a sample is registered. A project whose files
+were registered without being read has none, and the page says so;
+one made before 1.3.1 has the estimates. `ugc-wgw samples check` reads
+every file's head and its index again (under a second a file beyond
+the file system's own time) and the next `summary` has the exact
+figures. No digest is built again for any of this.
 
 Three limits. A use is counted among the movies this cohort holds: a
 load whose samples are all in another project is not seen, and the

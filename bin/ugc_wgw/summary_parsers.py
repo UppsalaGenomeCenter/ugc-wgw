@@ -385,6 +385,24 @@ def pool_yields(rows: Iterable[dict[str, object]]) -> dict[str, object] | None:
             "n50": round(n50_sum / n50_reads) if n50_reads else None, "quality": round(q_sum / q_reads, 2) if q_reads else None}
 
 
+def registered_cells(files: Iterable[tuple[str, dict[str, object]]]) -> dict[str, dict[str, object]]:
+    """movie -> {cell_id, run_id, cell_kit, samples} over every registered read file of a project ((sample, record)
+    pairs: DB.read_file_infos), for the movies whose read group names its SMRT cell. `samples` is the number of
+    registered samples with a file of that movie. With it a cell's uses are counted over everything the project
+    knows of, not only over the members that have results."""
+    out: dict[str, dict[str, object]] = {}
+    seen: dict[str, set[str]] = defaultdict(set)
+    for sample, info in files:
+        for c in info.get("cells") or []:  # type: ignore[union-attr]
+            if isinstance(c, dict) and c.get("movie") and c.get("cell_id"):
+                movie = str(c["movie"])
+                out.setdefault(movie, {"cell_id": str(c["cell_id"]), "run_id": str(c.get("run_id") or ""), "cell_kit": str(c.get("cell_kit") or "")})
+                seen[movie].add(sample)
+    for movie, samples in seen.items():
+        out[movie]["samples"] = len(samples)
+    return out
+
+
 def cell_uses(cell_of: dict[str, str]) -> dict[str, int]:
     """movie -> which load of its SMRT cell it is, counted among the movies given: a cell that is loaded again keeps
     its id, so the movies of one cell in the order of their start are its first, second, third use. Counted from

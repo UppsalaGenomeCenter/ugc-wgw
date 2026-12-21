@@ -393,12 +393,12 @@ def qc_flags(digest: dict[str, object], thr: dict[str, float]) -> dict[str, obje
     para: dict[str, object] = targeted.get("paraphase", {})  # type: ignore[assignment]
     if para and isinstance(para.get("regions"), list):
         para_failed = sp.paraphase_failed(para)                  # not the chrY regions of a sample without a Y chromosome
-        if para_failed:
-            flag("tool_status", "warn", f"Paraphase: {len(para_failed)} of {para.get('n_regions')} regions failed for coverage ("
+        if para_failed:   # information since 1.3.2: a region or two without the coverage is what a 20x genome has (one member in ten of the first hundred)
+            flag("paraphase_coverage", "info", f"Paraphase: {len(para_failed)} of {para.get('n_regions')} regions failed for coverage ("
                  + ", ".join(para_failed[:6]) + (f" and {len(para_failed) - 6} more" if len(para_failed) > 6 else "") + ")",
                  len(para_failed), para.get("n_regions"))
     elif para and para.get("n_failed"):                          # a block without its regions: the count as it is
-        flag("tool_status", "warn", f"Paraphase: {para['n_failed']} of {para.get('n_regions')} regions failed for coverage",
+        flag("paraphase_coverage", "info", f"Paraphase: {para['n_failed']} of {para.get('n_regions')} regions failed for coverage",
              para["n_failed"], para.get("n_regions"))
     mito: dict[str, object] = targeted.get("mitorsaw", {})  # type: ignore[assignment]
     if mito and not mito.get("haplotypes"):
@@ -1004,7 +1004,8 @@ FLAG_SECTIONS: dict[str, tuple[str, str]] = {
     "low_depth": ("sec-coverage", "sec-distributions"), "low_mapped": ("sec-reads", "sec-distributions"),
     "low_read_quality": ("sec-reads", "sec-distributions"),
     "sex_mismatch": ("sec-coverage", "sec-sex"), "sex_not_inferred": ("sec-coverage", "sec-sex"),
-    "tool_status": ("sec-targeted", "sec-targeted"), "mito_unexplained_high": ("sec-targeted", "sec-targeted"),
+    "tool_status": ("sec-targeted", "sec-targeted"), "paraphase_coverage": ("sec-targeted", "sec-targeted"),
+    "mito_unexplained_high": ("sec-targeted", "sec-targeted"),
     "imprinting_anomalous": ("sec-methylation", "sec-methyl"), "methyl_outlier": ("sec-methylation", "sec-methyl"),
     "cell_composition_outlier": ("sec-methylation", "sec-methyl"),
     "tr_outlier_count_high": ("sec-tr", "sec-tr"),
@@ -2339,6 +2340,7 @@ def run(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str] | None, co
         cruns = resolve_cohort_runs(db, cohort.cohort_id, mode, version)
         cdigest = build_cohort_digest(cohort, {sid: digests[sid] for sid in cohort.members if sid in digests}, cruns, mode, thr,
                                       genes_of_interest=cfg.methyl_genes_of_interest,
+                                      registered_cells=sp.registered_cells(db.read_file_infos()),
                                       member_tools={sid: member_tools(db, digests[sid])["label"] for sid in cohort.members if sid in digests})
         ident: dict[str, object] = cdigest.get("identity", {}) or {}  # type: ignore[assignment]
         identity_rows = ident.get("members", {}) or {}  # type: ignore[assignment]

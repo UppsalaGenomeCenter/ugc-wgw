@@ -37,7 +37,6 @@ stage pages under 08 for what an analysis does and how to read it
 | [12 Task resources](12-resources.md) | A job was refused or killed for cores, memory or time, or the requests must fit the cluster. |
 | [13 QC flags](13-qc-flags.md) | A sample or member is flagged: what raised it, which threshold moves it, what to do. |
 | [14 Reading the pages](14-reading-the-pages.md) | You have the cohort page or a sample page open and want to know what a section says. |
-| [15 Measurements and evaluations](15-measurements.md) | You want what the tasks really used, or the comparison behind a tool choice. |
 | [16 A large cohort from a fresh install](16-campaign.md) | You are about to run hundreds or a thousand genomes on one version: the cost, the rehearsal, the order of work. |
 | [Workflow call graphs](workflow-graphs.md) | Generated exact call graphs of the thirteen entrypoints. |
 | [Task resources, inventory](task-resources.md) | Generated table of what every task asks SLURM for. |

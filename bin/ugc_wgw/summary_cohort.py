@@ -193,7 +193,7 @@ BATCH_METRICS = ("depth_mean", "read_n50", "read_q_median", "block_ng50")   # wh
 BATCH_MIN_MEMBERS = 3                                                        # a run's median counts among the runs' from this many members
 
 
-def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
+def cohort_batches(present: list[dict[str, object]], registered: dict[str, dict[str, object]] | None = None) -> dict[str, object]:
     """The members by load: the SMRT cells an instrument started together (the read groups of each member's BAM give
     its movies; sp.sequencing_runs puts the movies of the cohort into loads). Each member's `runs` is set to its
     loads. Per load (`runs`): its date, instrument, the instrument's run id where the read groups have it, the cells
@@ -211,7 +211,11 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
     `bases_per_sample` (what one sample got from one use of a cell, the mean over samples and cells) and
     `ratio_first` over `pairs` (below). `yield_basis`: "bases" when every file's index gave its bases exactly
     (`yield_bases_exact`), "reads" when only the read counts are exact, "bases" (estimated) otherwise;
-    `yield_basis_exact` says whether what is compared is exact."""
+    `yield_basis_exact` says whether what is compared is exact.
+
+    `registered` (sp.registered_cells): the SMRT cell of every movie among the project's registered read files. With
+    it a cell's uses are counted over all of them (`uses_over` "registered"), so a member's use numbers do not wait
+    for the other members to finish; without it, over the present members' movies ("present")."""
     runs: dict[str, dict[str, object]] = {}
     instruments: dict[str, dict[str, object]] = {}
     without = []
@@ -220,7 +224,9 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
     cell_of = {str(c.get("movie")): str(c.get("cell_id")) for c in records if c.get("cell_id")}
     kit_of = {str(c.get("cell_id")): str(c.get("cell_kit") or "") for c in records if c.get("cell_id")}
     run_of = sp.sequencing_runs(str(m) for r in present for m in r.get("movies") or [])  # type: ignore[union-attr]
-    use_of = sp.cell_uses(cell_of)
+    known = {m: str(v["cell_id"]) for m, v in (registered or {}).items() if v.get("cell_id")}
+    every_use = sp.cell_uses({**known, **cell_of})
+    use_of = {m: every_use[m] for m in cell_of}       # the present members' movies, numbered among all that is known
     # what each member's read files hold per movie
     held: dict[str, dict[str, dict[str, object]]] = {}
     for r in present:
@@ -295,10 +301,14 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
         for m in r.get("movies") or []:  # type: ignore[union-attr]
             members_of.setdefault(str(m), []).append(str(r["id"]))
     cells: dict[str, dict[str, object]] = {}
-    for movie, cell in cell_of.items():
+    here = set(cell_of.values())                        # the cells with a present member; their uses elsewhere are listed too
+    for movie, cell in {**known, **cell_of}.items():
+        if cell not in here:
+            continue
         c = cells.setdefault(cell, {"cell": cell, "kit": kit_of.get(cell, ""), "uses": []})
-        c["uses"].append({"use": use_of[movie], "movie": movie, "run": by_run.get(movie), "date": _run_facts(sp.MOVIE_CELL.sub("", movie))["date"],  # type: ignore[union-attr]
-                          "members": len(members_of.get(movie, [])), "held": movie_yield.get(movie)})
+        c["uses"].append({"use": every_use[movie], "movie": movie, "run": by_run.get(movie), "date": _run_facts(sp.MOVIE_CELL.sub("", movie))["date"],  # type: ignore[union-attr]
+                          "members": len(members_of.get(movie, [])), "registered": ((registered or {}).get(movie) or {}).get("samples"),
+                          "held": movie_yield.get(movie)})
     for c in cells.values():
         c["uses"].sort(key=lambda u: u["use"])  # type: ignore[union-attr]
     # the uses compared over all cells: what the cohort's members hold of the first, second and third loads
@@ -323,6 +333,7 @@ def cohort_batches(present: list[dict[str, object]]) -> dict[str, object]:
                            "pairs": len(ratios) if use > 1 else None,
                            "ratio_first": round(statistics.median(ratios), 4) if ratios and use > 1 else None})
     return {"available": bool(out_runs), "runs": out_runs, "without": without, "movie_use": use_of,
+            "uses_over": "registered" if known else "present",
             "by_use": by_use, "yield_members": len(held), "yield_basis": basis, "yield_basis_exact": basis_exact,
             "yield_bases_exact": bool(every) and all(bool(y.get("bases_exact")) for y in every), "yield_exact": all(bool(y and y.get("reads_exact")) for y in movie_yield.values()),
             "cells": sorted(cells.values(), key=lambda c: (str(c["uses"][0]["date"]), str(c["cell"]))),  # type: ignore[index]
@@ -477,7 +488,9 @@ def _cells_html(cells: list[dict[str, object]], block: dict[str, object] | None 
         if not u:
             return ""
         y = u.get("held")
-        return Raw(f'<span class="nw">{_esc(u["date"])}</span> · {_esc(u["members"])} member{"s" if u["members"] != 1 else ""}'
+        who = (f'{_esc(u["members"])} of {_esc(u["registered"])} samples' if u.get("registered") else
+               f'{_esc(u["members"])} member{"s" if u["members"] != 1 else ""}')
+        return Raw(f'<span class="nw">{_esc(u["date"])}</span> · <span class="nw">{who}</span>'
                    + (f' · <span class="nw">{"" if y.get("bases_exact") else "≈ "}{int(y["bases"]) / 1e9:.1f} Gb</span>' if y else ""))
 
     compared = ""
@@ -521,13 +534,19 @@ def _cells_html(cells: list[dict[str, object]], block: dict[str, object] | None 
                     "a second or two a file, and the next summary follows each sample's reads through the uses.</p>")
 
     return ("<h3>SMRT cells</h3>"
-            + big_table(["SMRT cell", "kit", "uses seen"] + [f"use {n}" for n in range(1, n_uses + 1)],
+            + big_table(["SMRT cell", "kit", "uses known"] + [f"use {n}" for n in range(1, n_uses + 1)],
                         [[c["cell"], c.get("kit") or "–", len(c["uses"])] + [use(c, n) for n in range(1, n_uses + 1)] for c in cells],  # type: ignore[arg-type]
                         what=f"{len(cells)} SMRT cells")
             + compared
-            + f"<p class='small muted'>{len(cells)} cells by the id in the read groups (written by SMRT Link 26 and later), {reused} of them loaded more than "
-              "once. A use is counted among the movies this cohort holds: a load whose samples are all elsewhere is not seen, and the count starts later for it. "
-              "A member's metrics are those of all its reads together: when a sample's reads come from several uses, a difference between uses shows "
+            + f"<p class='small muted'>{len(cells)} cells by the id in the read groups, {reused} of them loaded more than once. "
+            + ("A use is counted over every read file registered in the project, so it does not wait for the other members to finish: "
+               "\"3 of 24 samples\" is the members with results of the samples registered for that load. A load none of whose samples is in the "
+               "project is still not seen, and the count starts later for that cell. "
+               if (block or {}).get("uses_over") == "registered" else
+               "A use is counted among the movies of the members that have results: a load whose samples are not finished, or not in the project, is not "
+               "seen, and the count starts later for that cell. <code>ugc-wgw samples check</code> records the cell of every registered file, and the "
+               "count is then over all of them. ")
+            + "A member's metrics are those of all its reads together: when a sample's reads come from several uses, a difference between uses shows "
               "only as far as the members differ in their mix (the explorer has each member's mean use as a metric).</p>")
 
 
@@ -1397,8 +1416,10 @@ def identity_pass(d: dict[str, object], sheet_order: dict[str, int]) -> tuple[li
 
 def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], cruns: dict[str, RunRecord], mode: str,
                         thr: dict[str, float], *, genes_of_interest: list[str] | None = None,
-                        member_tools: dict[str, str] | None = None) -> dict[str, object]:
-    """`member_tools`: member -> "aligner + caller" (summary.member_tools), joined here so the digests stay as they are.
+                        member_tools: dict[str, str] | None = None,
+                        registered_cells: dict[str, dict[str, object]] | None = None) -> dict[str, object]:
+    """`registered_cells`: the SMRT cell of every movie among the project's registered read files (sp.registered_cells),
+    for the count of a cell's uses. `member_tools`: member -> "aligner + caller" (summary.member_tools), joined here so the digests stay as they are.
     More than one set among the members is the cohort warning `mixed_tools`: nothing is refused, the page says it."""
     warnings: list[str] = []
     rows: list[dict[str, object]] = []
@@ -1789,7 +1810,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
             "distributions": distributions, "sex": sex, "identity": identity, "methylation": methylation, "tandem_repeats": tandem, "callsets": callsets,
             "targeted": targeted,
             "genes": cohort_genes({sid: m for sid, m in members.items() if m}),
-            "batches": cohort_batches(present),
+            "batches": cohort_batches(present, registered_cells),
             "assembly": assembly,
             "versions": versions,
             "tools": {"groups": tool_groups, "mixed": len(tool_groups) > 1, "assemblers": asm_groups},

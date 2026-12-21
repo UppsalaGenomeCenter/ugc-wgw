@@ -315,7 +315,7 @@ result.
 
 pbweave is a new aligner, 99.65% of whose confident placements are
 pbmm2's. `tests/smoke/run.sh eval pblab` puts a pblab project beside the
-production one member by member (chapter 15, "Evaluation profiles"). On chr20
+production one member by member. On chr20
 of the GIAB trio: inside the benchmark regions (58 of the chromosome's 64
 Mb) 99.0 to 99.2% of the PASS small variants are the same record and
 genotype and the SV sets agree at F1 0.98; TRGT's allele lengths are
@@ -355,7 +355,7 @@ primary alignment on GRCh38 has the contig, position and mapping
 quality 20261201b gave it, and so does every record on the sample's own
 assembly. pbalign is a little faster (8.5 s against 9.8 s for those
 reads on the assembly), and the assembly's read alignment loses its two
-tag passes (chapter 15). Release 20261210 (in 1.1.0) changes nothing
+tag passes. Release 20261210 (in 1.1.0) changes nothing
 here either: the same scores against GIAB, the same shares against
 production, the assembly's read alignment in 16 s per chr20 sample.
 The two tasks took 29 s and 40 s per chr20 sample this time.
@@ -503,11 +503,3 @@ larger one. The worked policy above was written that way from the first
 ten samples; proposing rows from the accounting automatically stays a
 manual step.
 
-## Measured sizes
-
-What the tasks actually used, on the smoke data and on the cluster, and
-the comparisons behind each tool choice are in chapter 15: the cohort
-VCF's concatenation and split, the pangenome's tasks, the tandem-repeat
-and methylation stages, pblab's tools on production genomes, and the
-evaluations (`run.sh eval`, `validate`). Use them to set a policy row or
-to judge whether a request fits your nodes.

@@ -352,6 +352,11 @@ class DB:
             c.execute("UPDATE sample_inputs SET bytes = ?, mtime = ?, info_json = ? WHERE sample_id = ? AND path = ?",
                       (info.get("bytes"), info.get("mtime"), json.dumps(info, sort_keys=True, default=str), sample_id, path))
 
+    def read_file_infos(self) -> list[tuple[str, dict[str, object]]]:
+        """(sample, what registration recorded) for every registered HiFi read file of the project."""
+        rows = self.conn.execute("SELECT sample_id, info_json FROM sample_inputs WHERE kind = 'hifi_reads' ORDER BY sample_id, position").fetchall()
+        return [(r["sample_id"], json.loads(r["info_json"] or "{}")) for r in rows]
+
     def input_sizes(self, paths: list[str]) -> dict[str, int | None]:
         """Registered size per input path (None when registered without inspection; absent when not registered)."""
         out: dict[str, int | None] = {}

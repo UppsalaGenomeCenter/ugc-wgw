@@ -159,8 +159,7 @@ What that means for a user:
   minutes.
 - **The graph is not the same graph.** Away from satellite-rich
   stretches the two versions describe the same variation; inside them
-  4.0.0 describes fewer SV bases and leaves fewer genotypes missing
-  (chapter 15). Against GIAB's HG002 benchmark the two score alike. Do
+  4.0.0 describes fewer SV bases and leaves fewer genotypes missing. Against GIAB's HG002 benchmark the two score alike. Do
   not compare a 3.3.0 graph with a 4.0.0 graph record by record, and do
   not expect anything of a 3.3.0 graph to replay: every task of the
   stage has a new image, the members' mappings included.
@@ -226,7 +225,7 @@ chromosome where none of the first members has sequence (chrY and a
 construct of XX members) every haplotype of that chromosome builds it.
 
 What it costs, as measured on a cohort of 100 (chr20, the construct of
-the first 20 against the construct of all; chapter 15 has the table):
+the first 20 against the construct of all):
 
 - **A member left out keeps what a member in the construct keeps.** Of
   the SV genotypes a member has in the graph built from everyone, 81 %
@@ -345,7 +344,7 @@ whole-genome haplotype took 23 minutes and 65 to 80 GB on the cluster),
 the reference-only graph 4 minutes, the split 16 minutes, a chromosome's
 four tasks 27 minutes with `cactus-align` peaking at 9 GB; the growth
 task, the VCF post-processing, the frequencies and truvari are minutes.
-Every cluster figure on this page and in chapter 15 was measured with
+Every cluster figure on this page was measured with
 3.3.0 unless it says otherwise.
 
 Each of a chromosome's four tasks has its own request, and the call cache
@@ -386,7 +385,7 @@ since 1.0.0; 8 from 0.27.0, 4 in 0.26.0) per Gb of haplotype sequence in
 the chromosome's graph (the haplotypes and the reference, times its
 length). The third knows the cohort: at 100 members chr1 gets 183 GB
 and chr20 71, where the step's largest command used 68 and 22 GiB
-under Cactus 4.0.0 (chapter 15); at 200 members chr1 gets 332 GB and
+under Cactus 4.0.0; at 200 members chr1 gets 332 GB and
 chr20 110. The rule of 8 was set under Cactus 3.3.0, which used 96 GiB
 on chr1 at 100 members and whose request there, 433 GB, no longer fitted
 a 375 GB node. Beyond 200 members nothing is measured under 4.0.0: a

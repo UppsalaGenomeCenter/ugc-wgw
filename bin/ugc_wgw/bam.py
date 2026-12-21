@@ -51,6 +51,7 @@ class BamInfo:
     bases_exact: bool = False              # the .pbi gave every read's length: bases, read_n50 and quality_median are the file's
     read_n50: int | None = None
     quality_median: float | None = None    # median read quality (Phred) over every read of the file, from the .pbi
+    cells: list[dict[str, str]] = field(default_factory=list)   # per read group with a movie: {movie, run_id, cell_id, cell_kit} (the DS tag's RUNID, SMRTCELLID, SMRTCELLKIT)
     problems: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -331,11 +332,21 @@ def inspect(path: Path, *, sample_records: int = SAMPLE_RECORDS) -> BamInfo:
             rgs = [line.split("\t") for line in text.splitlines() if line.startswith("@RG")]
             info.read_groups = len(rgs)
             for fields in rgs:
+                movie, ds = "", ""
                 for f in fields[1:]:
-                    if f.startswith("PU:") and f[3:] not in info.movies:
-                        info.movies.append(f[3:])
+                    if f.startswith("PU:"):
+                        movie = f[3:]
+                        if movie not in info.movies:
+                            info.movies.append(movie)
                     elif f.startswith("SM:") and f[3:] not in info.samples:
                         info.samples.append(f[3:])
+                    elif f.startswith("DS:"):
+                        ds = f[3:]
+                # the run and the SMRT cell of the movie, where the instrument software wrote them (a cell that is used again keeps its id)
+                made = dict(item.split("=", 1) for item in ds.split(";") if "=" in item)
+                if movie and not any(c["movie"] == movie for c in info.cells):
+                    info.cells.append({"movie": movie, "run_id": made.get("RUNID", ""), "cell_id": made.get("SMRTCELLID", ""),
+                                       "cell_kit": made.get("SMRTCELLKIT", "")})
             n, bases = _records(fh, sample_records, qualities)
             consumed = fh.consumed
             at_end = n < sample_records or fh.at_end()

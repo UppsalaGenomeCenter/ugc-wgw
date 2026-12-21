@@ -184,7 +184,7 @@ second reading is the likely one.
 Resources, from 864 whole genomes on a graph of 100 members (540,604
 SV alleles listed): a member's pileup index 2 min 27 s, its genotypes
 3 min 36 s and 3.3 GB; the join 46 minutes a shard on one core; the
-whole stage in 1 h 25 min and about 500 core-hours (chapter 15). The
+whole stage in 1 h 25 min and about 500 core-hours. The
 join's memory is 16 GB since 1.0.0 (8 held at 864 columns with an
 unknown margin).
 

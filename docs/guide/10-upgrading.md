@@ -304,7 +304,7 @@ changed, and their results replay.
   `mixed_tools`. Results made with the earlier build stay valid and are
   read with `--any-version`.
 - What the new build changes in results: pbalign now spreads the reads
-  that fit two places equally (chapter 15); on GRCh38 that moved one
+  that fit two places equally; on GRCh38 that moved one
   read in four hundred on chr20. pbhifiasm's contigs and pbdv's calls
   are the same by PacBio's account, and the contigs were the same in
   our test.
@@ -402,7 +402,7 @@ content has not changed is left as it is.
 ## 1.0.0: defaults from the first large cohort
 
 1.0.0 changes no tool. It sets thresholds and requests from 861
-assemblies and a hundred-member whole-genome graph (chapter 15):
+assemblies and a hundred-member whole-genome graph:
 
 - **Assembly QC thresholds are tighter** (chapter 13): a haplotype's
   length 2.7 to 3.2 Gb, Flagger's flagged share at most 5 %, the
@@ -538,6 +538,18 @@ project recorded about each read file at registration.
   all): `$W13 --project <project> samples check` once, under a second
   a file beyond the file system's own time, then `summary`.
 - **Where the numbers come from, and how exact they are:** chapter 14.
+- **1.3.2: a cell's uses are counted over every registered file, and
+  Paraphase's regions without coverage inform.** Until 1.3.2 a use was
+  counted among the members that had results, so with a tenth of a
+  cohort through, a cell's second use could be called its first.
+  Registration now keeps each file's run and SMRT cell, and the count
+  is over all registered files. An existing project: `samples check`
+  once more with the 1.3.2 driver (it can run beside `submit`), then
+  `summary`. And one or two Paraphase regions failed for coverage,
+  which one member in ten has at 20x, are the information flag
+  `paraphase_coverage` and no longer a `tool_status` warning (chapter
+  13); the flags are evaluated at every `summary`, so nothing is built
+  again for it.
 
 ## When to re-initialise instead
 

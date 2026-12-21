@@ -597,7 +597,8 @@ class QcTest(unittest.TestCase):
         self.assertIn(("low_read_quality", "fail"), codes)
         self.assertNotIn(("low_mapped", "fail"), codes)
         self.assertIn(("sex_mismatch", "warn"), codes)
-        self.assertEqual(sum(1 for c, _ in codes if c == "tool_status"), 3)
+        self.assertEqual(sum(1 for c, _ in codes if c == "tool_status"), 2)           # kivvi, mitorsaw
+        self.assertIn(("paraphase_coverage", "info"), codes)                          # a region without the coverage informs
         self.assertIn(("messages", "info"), codes)
         d["stats"].update({"depth_mean": "31", "read_quality_median": "31", "inferred_sex": "MALE"})
         d["targeted"] = {}
@@ -1000,7 +1001,7 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertEqual(set(digest), DIGEST_KEYS)
         self.assertEqual(digest["schema"], summary.DIGEST_SCHEMA)
         self.assertEqual(digest["qc"]["status"], "warn")
-        self.assertEqual(sorted({f["code"] for f in digest["qc"]["flags"]}), ["messages", "sex_mismatch", "tool_status"])
+        self.assertEqual(sorted({f["code"] for f in digest["qc"]["flags"]}), ["messages", "paraphase_coverage", "sex_mismatch", "tool_status"])
         self.assertEqual(digest["warnings"], [])
         self.assertEqual(digest["coverage"]["ratios"]["sex_from_ratio"], "FEMALE")
         self.assertEqual(digest["coverage"]["track"]["bin_bp"], 1000000)
@@ -1254,7 +1255,7 @@ class SummaryEndToEnd(unittest.TestCase):
         cd = json.loads((self.out_dir / "C1.summary.json").read_text())
         # the design: the members' flags (S1 sex_mismatch and tool_status, S2 tool_status: warnings) mark their sections in
         # the side list and under the section names; the member table's rows carry the status; the wide sections are marked
-        self.assertEqual({r["id"]: r["flag_levels"] for r in cd["members"]}["S1"], {"messages": "info", "sex_mismatch": "warn", "tool_status": "warn"})
+        self.assertEqual({r["id"]: r["flag_levels"] for r in cd["members"]}["S1"], {"messages": "info", "paraphase_coverage": "info", "sex_mismatch": "warn", "tool_status": "warn"})
         for needle in ('data-status="warn" title="1 sex_mismatch">Sex consistency<span class="n">1</span></a>',
                        '<a href="#sec-targeted" data-status="warn" title="2 tool_status">Targeted callers<span class="n">2</span></a>',
                        'data-status="warn" title="2 warn">Members<span class="n">2</span></a>',
@@ -1272,7 +1273,7 @@ class SummaryEndToEnd(unittest.TestCase):
             self.assertIn(needle, text, needle)
         # the member list beside the pages, for stepping through the members a filter keeps
         self.assertEqual((self.out_dir / "C1.summary.members.js").read_text(),
-                         'window.UGC_MEMBERS={"cohort":"C1","rows":[["S1","warn","messages sex_mismatch tool_status"],["S2","warn","messages tool_status"]]};\n')
+                         'window.UGC_MEMBERS={"cohort":"C1","rows":[["S1","warn","messages paraphase_coverage sex_mismatch tool_status"],["S2","warn","messages paraphase_coverage tool_status"]]};\n')
         # the explorer page beside it, and the link to it
         self.assertIn('<a href="C1.explore.html"', text)
         explore = self.check_html(self.out_dir / "C1.explore.html")

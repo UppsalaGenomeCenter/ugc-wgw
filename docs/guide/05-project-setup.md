@@ -219,7 +219,7 @@ the old ones. What to know before choosing them:
   On a diploid assembly that is every stretch the haplotypes share, which
   is why the assembly stage kept minimap2. Since 20261130b ties are
   broken by a per-read hash, the reads spread over both haplotypes as
-  minimap2's do, and Flagger reads the two alignments alike (chapter 15):
+  minimap2's do, and Flagger reads the two alignments alike:
   `assembly_aligner` now offers pbalign for that step. The `aligner` key
   does not reach it; the two are chosen separately.
 - The filter before Flagger reads the `MD` and `de` tags of the reads on

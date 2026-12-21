@@ -87,13 +87,14 @@ def bgzf_block(payload: bytes) -> bytes:
 
 
 def bam_bytes(*, reads: int = 10, read_len: int = 1000, movie: str = "m84000_240101_000000_s1", sample: str = "S",
-              aligned: bool = False, header_only: bool = False, read_group: bool = True, rq: float | None = None) -> bytes:
+              aligned: bool = False, header_only: bool = False, read_group: bool = True, rq: float | None = None,
+              read_group_ds: str = "") -> bytes:
     """A small, valid uBAM (BGZF blocks + EOF marker) with `reads` unmapped records of `read_len` bases; with `rq`
     every record carries that predicted accuracy as PacBio writes it (an `rq:f` tag, here behind a string tag and a
     byte array, as in a HiFi BAM with kinetics)."""
     header = "@HD\tVN:1.6\tSO:unknown\n"
     if read_group:
-        header += f"@RG\tID:rg1\tPL:PACBIO\tPU:{movie}\tSM:{sample}\n"
+        header += f"@RG\tID:rg1\tPL:PACBIO" + (f"\tDS:{read_group_ds}" if read_group_ds else "") + f"\tPU:{movie}\tSM:{sample}\n"
     refs = [("chr20", 64444167)] if aligned else []
     for name, length in refs:
         header += f"@SQ\tSN:{name}\tLN:{length}\n"

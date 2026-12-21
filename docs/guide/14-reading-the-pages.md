@@ -217,13 +217,23 @@ every file's head and its index again (under a second a file beyond
 the file system's own time) and the next `summary` has the exact
 figures. No digest is built again for any of this.
 
-Three limits. A use is counted among the movies this cohort holds: a
-load whose samples are all in another project is not seen, and the
-count starts later for that cell. A cell's bases are those of its
-samples in this cohort, not its output: reads without a barcode and
-samples outside the cohort are not counted. And a file that holds
-several movies (a merged BAM) cannot be divided: such a sample has no
-shares.
+**Which use a movie is** is counted over every read file registered
+in the project (since 1.3.2), not over the members that have results:
+registration reads each file's run and cell from its header, so a
+cell's first, second and third use are known before any of its samples
+has run, and a member's numbers do not change as the others finish.
+The SMRT cells table says for each use how many of its registered
+samples have results ("3 of 24 samples"). A project registered before
+1.3.2 has no cells in its record: the uses are then counted among the
+members with results, the page says so, and one `ugc-wgw samples
+check` records them.
+
+Three limits. A load none of whose samples is registered in the
+project is not seen, and the count starts later for that cell. A
+cell's bases are those of its samples in this cohort, not its output:
+reads without a barcode and samples outside the cohort are not
+counted. And a file that holds several movies (a merged BAM) cannot be
+divided: such a sample has no shares.
 
 A member sequenced on several loads is in each of them. A sample that
 entered as calls, or whose BAM has no read groups, is listed under the

@@ -402,13 +402,49 @@ class BatchTest(unittest.TestCase):
         self.assertEqual((rows[0]["cell_use_mean"], rows[1]["cell_use_mean"]), (round(12 / 7, 3), 1.0))
         page = summary_cohort._batches_html(block, rows, {}, lambda x: summary.Raw(f"<a>{x}</a>"))
         for needle in ("<h3>Loads</h3>", "<th>instrument run</th>", '<span class="nw">EA000001 (2)</span><br><span class="nw">EA000002 (2)</span>', '<div class="who">', "<h3>SMRT cells</h3>", "<th>use 3</th>",
-                       "cells used more than once", "2026-11-17</span> · 1 member"):
+                       "cells used more than once", '2026-11-17</span> · <span class="nw">1 member</span>', "among the movies of the members that have results"):
             self.assertIn(needle, page, needle)
         data = summary_cohort.explorer_data({"members": rows, "distributions": {}})
         self.assertEqual([(m["key"], m["v"]) for m in data["metrics"]], [("cell_use_mean", [round(12 / 7, 3), 1.0])])
         sample = summary._sequencing_html(b, block["movie_use"]) + summary._movies_html(b, block["movie_use"])
         for needle in ("SMRT cell and use (7)", "3: EA000001, EA000002, EA000009", "<td>EA000009</td>", second):
             self.assertIn(needle, sample, needle)
+
+    def test_uses_are_counted_over_every_registered_file(self):
+        """With 96 of a thousand members through, a cell's first use may hold none of them: counted among the present
+        members its second use would be called the first. The project's record of every read file names its cell, so
+        the count is over all of them, and the table says how many of a load's registered samples have results."""
+        from ugc_wgw import bam
+        from .helpers import write_bam
+        tmp = Path(tempfile.mkdtemp())
+        m1, m2, m3 = "m84999_261113_101058_s1", "m84999_261114_210810_s1", "m84999_261117_103915_s1"
+        ds = "READTYPE=CCS;BINDINGKIT=103-496-900;SMRTCELLKIT=103-483-800;SMRTCELLID=EA000001;RUNID=r84999_20261113_100251;MOVIELENGTH=1800.0"
+        info = bam.inspect(write_bam(tmp / "a.bam", movie=m2, read_group_ds=ds))
+        self.assertEqual(info.cells, [{"movie": m2, "run_id": "r84999_20261113_100251", "cell_id": "EA000001", "cell_kit": "103-483-800"}])
+        self.assertEqual(bam.inspect(write_bam(tmp / "b.bam", movie=m1)).cells, [{"movie": m1, "run_id": "", "cell_id": "", "cell_kit": ""}])   # an older header
+        self.assertEqual(bam.BamInfo.from_dict(info.to_dict()).cells, info.cells)
+
+        def rec(movie, cell="EA000001"):
+            return {"movies": [movie], "cells": [{"movie": movie, "run_id": "r84999_20261113_100251", "cell_id": cell, "cell_kit": "103-483-800"}]}
+        files = [("a", rec(m2)), ("a", rec(m3)), ("b", rec(m1)), ("c", rec(m1)), ("b", rec(m2)), ("d", {"movies": ["m84999_261113_104016_s2"]}),
+                 ("e", rec("m84999_261113_104016_s2", ""))]
+        registered = sp.registered_cells(files)
+        self.assertEqual(registered, {m2: {"cell_id": "EA000001", "run_id": "r84999_20261113_100251", "cell_kit": "103-483-800", "samples": 2},
+                                      m3: {"cell_id": "EA000001", "run_id": "r84999_20261113_100251", "cell_kit": "103-483-800", "samples": 1},
+                                      m1: {"cell_id": "EA000001", "run_id": "r84999_20261113_100251", "cell_kit": "103-483-800", "samples": 2}})
+        cells = [{"movie": m, "run_id": "r84999_20261113_100251", "cell_id": "EA000001", "cell_kit": "103-483-800"} for m in (m2, m3)]
+        row = {"id": "a", "present": True, "movies": [m2, m3], "seq_cells": cells, "seq_inputs": [], "instrument": "m84999"}
+        alone = summary_cohort.cohort_batches([dict(row)])
+        self.assertEqual((alone["uses_over"], alone["movie_use"]), ("present", {m2: 1, m3: 2}))            # what 1.3.1 said
+        block = summary_cohort.cohort_batches([dict(row)], registered)
+        self.assertEqual((block["uses_over"], block["movie_use"]), ("registered", {m2: 2, m3: 3}))
+        self.assertEqual([r["cell_uses"] for r in block["runs"]], [[["EA000001", 2]], [["EA000001", 3]]])
+        self.assertEqual([(u["use"], u["movie"], u["members"], u["registered"]) for u in block["cells"][0]["uses"]], [(1, m1, 0, 2), (2, m2, 1, 2), (3, m3, 1, 1)])
+        page = summary_cohort._batches_html(block, [dict(row)], {}, lambda x: summary.Raw(f"<a>{x}</a>"))
+        for needle in ('2026-11-13</span> · <span class="nw">0 of 2 samples</span>', '<span class="nw">1 of 2 samples</span>', ">uses known</th>",
+                       "over every read file registered in the project", "EA000001 (2)"):
+            self.assertIn(needle, page, needle)
+        self.assertNotIn("among the movies of the members that have results", page)
 
     def test_a_samples_reads_by_use_of_a_cell(self):
         """The project knows each sample's read files per movie (reads, bases, sampled quality): with the cells' uses
@@ -519,8 +555,9 @@ class BatchTest(unittest.TestCase):
         from .helpers import make_project, run_cli, write_bam, write_tsv
         tmp = Path(tempfile.mkdtemp())
         cfg = make_project(tmp)
-        a = write_bam(tmp / "a.bam", reads=30, read_len=2000, movie="m84999_261113_101058_s1", sample="S1", rq=0.999, pbi_reads=30)
-        b = write_bam(tmp / "b.bam", reads=10, read_len=1000, movie="m84999_261114_210810_s1", sample="S1", rq=0.99)
+        ds = "READTYPE=CCS;SMRTCELLKIT=103-483-800;SMRTCELLID=EA000001;RUNID=r84999_20261113_100251"
+        a = write_bam(tmp / "a.bam", reads=30, read_len=2000, movie="m84999_261113_101058_s1", sample="S1", rq=0.999, pbi_reads=30, read_group_ds=ds)
+        b = write_bam(tmp / "b.bam", reads=10, read_len=1000, movie="m84999_261114_210810_s1", sample="S1", rq=0.99, read_group_ds=ds)
         code, _, err = run_cli(["--project", str(cfg.project_dir), "samples", "add", str(write_tsv(tmp, [{"sample_id": "S1", "hifi_reads": f"{a},{b}"}]))])
         self.assertEqual(code, 0, err)
         from ugc_wgw.db import DB
@@ -529,6 +566,10 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(digest["sequencing"]["inputs"],
                          [{"movie": "m84999_261113_101058_s1", "reads": 30, "bases": 60000, "reads_exact": True, "bases_exact": False, "n50": None, "quality": 30.0},
                           {"movie": "m84999_261114_210810_s1", "reads": 10, "bases": 10000, "reads_exact": True, "bases_exact": False, "n50": None, "quality": 20.0}])
+        # and the cell of every registered movie, for the count of a cell's uses over the project
+        self.assertEqual(sp.registered_cells(DB(cfg.db_path).read_file_infos()),
+                         {m: {"cell_id": "EA000001", "run_id": "r84999_20261113_100251", "cell_kit": "103-483-800", "samples": 1}
+                          for m in ("m84999_261113_101058_s1", "m84999_261114_210810_s1")})
         untouched = {"sequencing": None}
         summary._input_yields(DB(cfg.db_path), "S1", untouched)
         self.assertEqual(untouched, {"sequencing": None})
@@ -606,7 +647,8 @@ class ParaphaseAbsentTest(unittest.TestCase):
 
     def flags(self, para):
         digest = {"sample": {"id": "s", "sex_sheet": "FEMALE"}, "stats": {}, "identity": {}, "targeted": {"paraphase": para}}
-        return [(f["code"], f["message"]) for f in summary.qc_flags(digest, dict(summary.DEFAULT_THRESHOLDS))["flags"] if f["code"] == "tool_status"]
+        return [(f["code"], f["severity"], f["message"]) for f in summary.qc_flags(digest, dict(summary.DEFAULT_THRESHOLDS))["flags"]
+                if f["code"] in ("tool_status", "paraphase_coverage")]
 
     def test_absent_is_not_failed(self):
         self.assertEqual(sp.paraphase_failed(self.para("female")), [])
@@ -614,8 +656,12 @@ class ParaphaseAbsentTest(unittest.TestCase):
         self.assertEqual(sp.paraphase_failed(self.para("female", other_failed=True)), ["smn1"])
         self.assertEqual(sp.paraphase_failed({}), [])
         self.assertEqual(self.flags(self.para("female")), [])
-        self.assertEqual(self.flags(self.para("male")), [("tool_status", "Paraphase: 2 of 3 regions failed for coverage (BPY2, PRY)")])
-        self.assertEqual(self.flags(self.para("female", other_failed=True)), [("tool_status", "Paraphase: 1 of 3 regions failed for coverage (smn1)")])
+        # a region without the coverage is information, not a warning (1.3.2): one member in ten has one at 20x
+        self.assertEqual(self.flags(self.para("male")), [("paraphase_coverage", "info", "Paraphase: 2 of 3 regions failed for coverage (BPY2, PRY)")])
+        self.assertEqual(self.flags(self.para("female", other_failed=True)), [("paraphase_coverage", "info", "Paraphase: 1 of 3 regions failed for coverage (smn1)")])
+        digest = {"sample": {"id": "s", "sex_sheet": "FEMALE"}, "stats": {}, "identity": {}, "targeted": {"paraphase": self.para("female", other_failed=True)}}
+        self.assertEqual(summary.qc_flags(digest, dict(summary.DEFAULT_THRESHOLDS))["status"], "info")
+        self.assertEqual(summary.flag_section("paraphase_coverage", False), "sec-targeted")
 
     def test_export_rows(self):
         from ugc_wgw import export

@@ -152,8 +152,7 @@ the telomere motif and the extra parameters do not apply to it. It has no
 trio binning: a sample with both parents' reads is refused with it. On
 the chr20 reads of the smoke its contigs were the same sequences as
 hifiasm 0.25.0's in a third of the time, and pblab 20261201b gave the
-same contigs three times faster again than the release before it
-(chapter 15). `pbhifiasm_memory_preset` under `stage_inputs.assembly`
+same contigs three times faster again than the release before it. `pbhifiasm_memory_preset` under `stage_inputs.assembly`
 (`FAST_MODE`, `LOW_MEMORY`, `ULTRA_LOW_MEMORY`) trades time for memory
 without changing the contigs: on those reads 22.6 GB and 2 min 12 s
 against 10.0 GB and 2 min 55 s.

@@ -5,6 +5,39 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.3.2
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. Driver only: no workflow changes, nothing computes, no digest is
+built again.
+
+**A SMRT cell's uses are counted over every registered read file,
+and Paraphase's regions without coverage inform.** While a cohort was
+under way a cell's second use could be called its first, because the
+samples of its first load were not finished; the count no longer
+depends on which members have results. One or two Paraphase regions
+failed for coverage no longer warn. An existing project: `ugc-wgw
+samples check` once, then `summary`.
+
+<details>
+<summary>Details</summary>
+
+- **A SMRT cell's uses are counted over every read file registered in
+  the project**, not over the members that have results. While a
+  cohort was under way a cell's second use could be called its first,
+  because the samples of its first load were not finished.
+  Registration now keeps each file's run and cell (they are in the
+  BAM header), and the SMRT cells table says how many of a load's
+  registered samples have results. An existing project: `ugc-wgw
+  samples check` once, then `summary`.
+- **Paraphase regions failed for coverage are information**, the new
+  flag `paraphase_coverage`, no longer a `tool_status` warning: one
+  or two of 166 regions without the coverage is what a 20x genome
+  has.
+
+</details>
+
 ## 1.3.1
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
@@ -17,7 +50,11 @@ built again.
 1,000 reads; on whole genomes those reads turned out 7 to 20 % longer
 than the file, differently from file to file. The index that SMRT Link
 26 writes holds every read's length and quality, and `ugc-wgw samples
-add` and `samples check` now read them from it.
+add` and `samples check` now read them from it. An existing project:
+one `ugc-wgw samples check`, then `summary`.
+
+<details>
+<summary>Details</summary>
 
 - The uses of a SMRT cell are compared by what is exact: bases where
   every file's are, reads where only the counts are, estimated bases
@@ -25,7 +62,8 @@ add` and `samples check` now read them from it.
   gain the read N50.
 - A project whose files were registered without being read has no
   record: the cohort page says so and names `samples check`.
-- An existing project: one `ugc-wgw samples check`, then `summary`.
+
+</details>
 
 ## 1.3.0
 
@@ -40,7 +78,11 @@ built again. A project in the middle of a run need not be moved: the
 spread over the uses of reusable cells, a sample's metrics mix the
 uses. Each registered read file is one movie, so one use of one cell,
 and the project already records each file's reads and bases; the pages
-follow them:
+follow them. Nothing has to be done: make the pages again with
+`ugc-wgw summary`.
+
+<details>
+<summary>Details</summary>
 
 - **Cohort page, "Sequencing batches": the uses compared.** Per use
   the bases, what one sample got from one use of a cell, mean read
@@ -62,6 +104,8 @@ Also corrected: the notes of 1.2.2 said that in joint mode every
 sample but one would compute TRGT again after an upgrade. Joint mode
 without fail reads was never exposed (see 1.2.2 below, as corrected).
 
+</details>
+
 ## 1.2.2
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
@@ -82,8 +126,13 @@ first minutes of a `submit`; `"one_first": false` turns it off. See
 chapter 06 of the guide, "One sample goes first", and chapter 10 for
 samples whose first runs started together under an earlier release.
 
+<details>
+<summary>Details</summary>
+
 Not covered: a trio assembled at the same time as its parents' own
 assemblies (the parents' reads are converted in both).
+
+</details>
 
 ## 1.2.1
 
@@ -100,6 +149,9 @@ absent, not failed: in the flag, on the pages and in the export
 pages again with `ugc-wgw summary` (each sample's digest is built once
 more).
 
+<details>
+<summary>Details</summary>
+
 Also from the first whole-genome pages:
 
 - **Sequencing batches are loads**: the SMRT cells an instrument
@@ -114,6 +166,8 @@ Also: the explanation of the assembly's chrX and chrY fractions on the
 pages was wrong (the value is both haplotypes' sequence over the
 chromosome's length: about 2 with two X chromosomes).
 
+</details>
+
 ## 1.2.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
@@ -124,6 +178,9 @@ reference file is new (a gene list for the pages).
 changes and every task replays; make the pages again with `ugc-wgw
 summary` (each sample's digest is rebuilt once, about as long as
 before).
+
+<details>
+<summary>Details</summary>
 
 - **A sample among its cohort**: every metric of the cohort's
   distributions with the sample on the cohort's spread and its
@@ -149,14 +206,14 @@ before).
 
 Guide chapter 14 describes all of it.
 
-### Details
-
 The gene list is the reference entry `ugc-wgw-genes` 0.1.0
 (`references/medical_genes.cmrg-1.00.GRCh38.bed`, GIAB's CMRG v1.00
 gene coordinates unchanged; a work of NIST), installed with the
 references and named in the reference map as `medical_genes_bed`. No
 task reads it. The per-sample digest is at schema 6; a sample page is
 about three times its former size.
+
+</details>
 
 ## 1.1.0
 
@@ -174,6 +231,9 @@ engine's key for the read part of the workflow; a standalone project
 that does not want that submits its later stages with `--any-version`
 and keeps the members' results it has.
 
+<details>
+<summary>Details</summary>
+
 - The summary pages, the run report and the ranking page share one
   design with a light and a dark theme (a switch; the system setting by
   default). The list of sections is drawn as a banded chromosome whose
@@ -190,11 +250,11 @@ and keeps the members' results it has.
 - **Fix:** the installer refused a second install without `--site`
   into an activated prefix that had been installed without one.
 
-### Details
-
 pblab 20261210 (pbalign `ef4d30c`, pbhifiasm `3e6762c`, pbdv
 unchanged) gives the figures of 20261204 in the three evaluations of
 the smoke test; the tools stay optional.
+
+</details>
 
 ## 1.0.1
 
@@ -216,10 +276,14 @@ Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
 reference data container `GRCh38_GIABv3`, as 0.30.0. One image changed:
 the optional pblab tools are release 20261204.
 
-**The first frozen version.** No tool and no result changes. The
-defaults are set from a cohort of 864 genomes at 20 to 30x: 861
-assemblies, a hundred-member graph of the whole genome, and that
-graph's structural variants genotyped in all 864.
+**The first frozen version.** No tool and no result changes; the
+defaults are set from a large cohort at 20 to 30x. A changed default is
+a changed task for the call cache: assembly tasks compute again where
+their stage is submitted again at 1.0.0. Finished stages are left
+alone by an upgrade.
+
+<details>
+<summary>Details</summary>
 
 - **Assembly QC thresholds that mean something.** Haplotype length 2.7
   to 3.2 Gb, Flagger's flagged share at most 5 %, reliable fraction at
@@ -242,12 +306,9 @@ graph's structural variants genotyped in all 864.
   retry needed it (`ugc-wgw resources --forget` removes one); a stage
   run again at a new version no longer makes the stages behind it
   compute again; pbalign writes its own `MD` and `de` tags.
-- **Guide:** a new chapter 16, "A large cohort from a fresh install";
-  chapter 15 has the measurements behind every figure here.
+- **Guide:** a new chapter 16, "A large cohort from a fresh install".
 
-A changed default is a changed task for the call cache: assembly tasks
-compute again where their stage is submitted again at 1.0.0. Finished
-stages are left alone by an upgrade.
+</details>
 
 ## 0.30.0
 
@@ -256,7 +317,11 @@ reference data container `GRCh38_GIABv3`, as 0.29.1. One image changed:
 Minigraph-Cactus is **4.0.0** (3.3.0 before).
 
 **The `cohort_pangenome` stage runs Cactus 4.0.0.** Every other stage is
-untouched and replays.
+untouched and replays. Nothing of a 3.3.0 graph replays: a cohort
+submitted again maps every member to the reference again and rebuilds.
+
+<details>
+<summary>Details</summary>
 
 - **Graphs are reproducible.** Two runs of one input give the same
   bytes; with 3.3.0 two builds of a cohort differed in up to 0.4 % of a
@@ -268,16 +333,13 @@ untouched and replays.
   both versions describe the same variation; inside them 4.0.0 describes
   fewer SV bases and leaves fewer genotypes missing. HG002's genotypes
   in the graph score alike against GIAB v5.0q (SV F1 0.879 for 0.867
-  before refine, 0.967 after in both; SNV 0.998, indel 0.948). Guide
-  chapter 15 has the tables.
+  before refine, 0.967 after in both; SNV 0.998, indel 0.948).
 - **Nothing of a 3.3.0 graph replays**: a cohort submitted again maps
   every member to the reference again and rebuilds. Graphs made with
   3.3.0 stay readable; do not compare the two record by record.
 - Haplotype names in the stage's tables (`ambiguous_contigs`,
   `contig_sizes`, `chrom_construct_genomes`) are `SAMPLE#1` where they
   were `SAMPLE.1`. The VCFs' sample columns do not change.
-
-### Details
 
 - The scoring model Cactus 4 trains per chromosome travels from the
   construct task through the map task's tar to the align task; the SV
@@ -293,6 +355,8 @@ untouched and replays.
 - The measurements of the guide made on a cluster are 3.3.0's unless
   they say otherwise.
 
+</details>
+
 ## 0.29.1
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
@@ -305,7 +369,12 @@ cohort.** The construct task of a chromosome stopped at once with
 requesting ... bytes of memory, more than the maximum of 32000000000`.
 Anyone building a graph of whole genomes with about a hundred members
 or more should take this version; graphs of one small chromosome, and
-small cohorts, were not affected.
+small cohorts, were not affected. A chromosome's tasks run again for a
+cohort that is submitted again; the mappings to the reference and the
+split replay.
+
+<details>
+<summary>Details</summary>
 
 - Cactus sizes the minigraph construction job from its inputs and
   triples the figure after bounding it by the limit it was given, and
@@ -323,6 +392,8 @@ small cohorts, were not affected.
   for a cohort that is submitted again; the mappings to the reference
   and the split replay.
 
+</details>
+
 ## 0.29.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
@@ -333,6 +404,9 @@ reference data container `GRCh38_GIABv3`, as 0.28.0. One image changed:
 pbalign can now also align the reads to the sample's own assembly.**
 Projects that never chose pblab's tools are not affected: no default
 changed and their results replay.
+
+<details>
+<summary>Details</summary>
 
 - pbalign no longer sends every read that fits two sequences equally to
   the first one (fixed upstream in 20261130b after our report). On a
@@ -357,8 +431,6 @@ supported PacBio product, still changing from release to release. The
 defaults of this pipeline remain pbmm2, DeepVariant, hifiasm and
 minimap2.
 
-### Details
-
 - pbalign writes no `MD`, `cs` or `de` tag. secphase's `correct_bam`,
   the read filter before HMM-Flagger, stops without `MD` or `cs` and
   crashes without `de`; `ugc_wgw_pbalign_align_asm` adds `MD` with
@@ -369,9 +441,11 @@ minimap2.
   and agrees with the default route as before (99.0 to 99.2 % of small
   variants shared inside the benchmark regions, 52 to 55 % outside
   them); pbhifiasm's contigs are hifiasm's for two members and one
-  contig apart for the third. Guide chapter 15 has the tables.
+  contig apart for the third.
 - `tests/smoke/run.sh eval pbalign-asm`; `run.sh init
   --assembly-aligner`.
+
+</details>
 
 ## 0.28.0
 
@@ -382,6 +456,9 @@ entries and the miniwdl plugin (0.7.0) unchanged.
 **`cohort_pangenome` can also write the full graph, and the guide now
 says which graph the stage delivers.** Nothing changes for an existing
 project.
+
+<details>
+<summary>Details</summary>
 
 - The graph of this stage is, and has always been, Minigraph-Cactus's
   **clip** graph: haplotype sequence that stays unaligned to the SV
@@ -399,8 +476,6 @@ project.
   gets its full graph by submitting the stage again with `--rerun`,
   everything else replaying.
 
-### Details
-
 - `ugc_wgw_cactus_chrom_join_full`: `cactus-graphmap-join --gfa full
   --gbz full --clip 0 --filter 0` on the align task's graph; on four
   chr20 genomes 2 min 44 s, 3.4 GB, 85.0 Mb of graph against the clip
@@ -408,6 +483,8 @@ project.
   has been measured.
 - The driver refuses a `full_graph` that is not true or false before a
   job is submitted. The smoke test sets the option.
+
+</details>
 
 ## 0.27.1
 
@@ -423,22 +500,25 @@ its entry for a changed one, so after every upgrade each task that reads
 such a file ran once more instead of replaying. Seen on a cohort graph
 of 100 members: the split step (2 h 40 min) ran again while the hundred
 mappings replayed. A file with the same content is now left as it is.
+Use the `install-bundle.sh` that comes with this version: the fix is in
+the installer.
 
-- Use the `install-bundle.sh` that comes with this version: the fix is
-  in the installer.
+<details>
+<summary>Details</summary>
+
 - Entries made before the last install by an older installer stay void.
   The upgrade chapter of the guide says how to revive them.
 
-### Details
-
-- A measurement added to the guide (chapter 15, and the page of the
-  `cohort_pangenome` stage): a chr20 graph of 100 members built with
+- A measurement added to the guide (the page of the `cohort_pangenome`
+  stage): a chr20 graph of 100 members built with
   `construct_members` 20 beside the same cohort's graph with every
   member in the construct. Three times faster; a member left out of the
   construct keeps what a member in it keeps; away from satellite-rich
   stretches the two graphs hold the same variation; inside them the
   subset graph describes 18 % fewer SV bases, for every member.
   `construct_members` stays unset by default.
+
+</details>
 
 ## 0.27.0
 
@@ -491,9 +571,9 @@ for a large graph cohort can go.
   the second with pbalign (minimap2: 8,922 and 8,704); with the
   haplotypes swapped in the FASTA, 446 and 17,132.
 - New input `chrom_join_mem_gb_per_gb` (2); `chrom_mem_gb_per_gb` is 8
-  (was 4). Guide chapter 15 has the third rung of the chr20 ladder (200
-  members): 30 hours on 48 cores, the serial construct step linear at
-  about 170 s per haplotype.
+  (was 4). The third rung of the chr20 ladder (200 members): 30 hours
+  on 48 cores, the serial construct step linear at about 170 s per
+  haplotype.
 - The smoke harness gained `run.sh eval pbalign` and `eval pbhifiasm`.
 
 </details>
@@ -560,9 +640,6 @@ split from the call cache and builds the chromosome's tasks anew.
   `--threshold pg_member_call_rate_min=0.9` gives the old listing. The
   page says what the rate is: the share of sites where both haplotypes
   of the member have sequence.
-- Guide chapter 15 has a ladder of nested cohorts on chr20 (20 and 100
-  members): times per step, memory, graph size and growth.
-
 </details>
 
 ## 0.25.1
@@ -976,7 +1053,7 @@ run on whole cohorts. The read-based stages are untouched.
 - **Measured and not adopted:** pbweave for the alignment to the own
   assembly. It is 35 times faster there, but where the two haplotypes are
   identical it sends every read to the first one, which distorts both
-  Flagger and a methylation pileup (guide chapter 15).
+  Flagger and a methylation pileup.
 
 </details>
 
@@ -1055,8 +1132,7 @@ an earlier version need `--any-version`, and the driver now says so.
 - **Guide.** One page per stage under `docs/guide/stages/` with chapter 08
   as the index; chapter 13, every QC flag in tables (what raises it, the
   threshold, what to do); chapter 14, reading the cohort and sample pages
-  section by section; chapter 15, measurements and evaluations, taken out
-  of the resources chapter; an operator and an analyst path in the index.
+  section by section; an operator and an analyst path in the index.
   Diagrams carry colour as well as shape (per-sample stage blue, cohort
   stage amber, optional dashed, data grey, result green, decision violet;
   in the generated call graphs this pipeline's tasks teal, upstream's

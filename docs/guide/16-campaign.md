@@ -4,8 +4,7 @@ This chapter is the order of work for a cohort of about a thousand
 genomes on one version: what to do first, what to measure before
 submitting everything, and what not to change on the way. It adds no
 command; every step points at the chapter that explains it. The figures
-are from 864 genomes at 20 to 30x run with the default tools (chapter
-15).
+are from a large cohort at 20 to 30x run with the default tools.
 
 ## What it costs
 

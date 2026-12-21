@@ -2,7 +2,7 @@
 
 miniwdl retries a failed command `runtime.maxRetries` times with the request it failed with, and upstream's HPC
 backend sets that to 3: a task that hits its wall time ran four times at the same limit before the driver saw the
-failure and doubled it (the 864-sample cohort, 2026-11-24: eight hours for one chromosome graph). The number of
+failure and doubled it (seen on a large cohort: eight hours for one chromosome graph). The number of
 retries is read by miniwdl before any plugin sees the container, so it cannot be lowered from here. What the
 container backend can do is change what a retry asks for: the request is rebuilt from `runtime_values` at every try.
 

@@ -51,7 +51,7 @@ task ugc_wgw_hifiasm_assemble {
       description: "Threads"
     }
     mem_gb: {
-      description: "Memory (GB); 131 GB the highest of 861 genomes at 20 to 30x (2026-12), about 135 GB at 30x; 192 GB leaves headroom"
+      description: "Memory (GB); 131 GB the highest seen at 20 to 30x, about 135 GB at 30x; 192 GB leaves headroom"
     }
     ugc_wgw_container_registry: {
       description: "Registry holding the ugc-built images"

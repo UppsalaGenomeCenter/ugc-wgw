@@ -43,8 +43,7 @@ Format, precedence and examples: `docs/guide/12-resources.md`.
 miniwdl retries a failed command `runtime.maxRetries` times, and upstream's
 HPC backend sets that to 3 for every task. The retry asks for what the
 failed try asked for, so a task that hit its wall time ran four times at
-the same limit before the driver could raise it (the 864-sample cohort,
-2026-11-24). miniwdl reads `maxRetries` before any plugin sees the
+the same limit before the driver could raise it (seen on a large cohort). miniwdl reads `maxRetries` before any plugin sees the
 container, so the count cannot be changed from a plugin; the request can,
 because the backend rebuilds the `sbatch` line from `runtime_values` at
 every try.

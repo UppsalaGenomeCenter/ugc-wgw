@@ -5,6 +5,30 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.3.3
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0.
+
+**Wording only: comments, descriptions and guide passages.** No
+workflow logic, command, default or result changes. But the
+descriptions of a task's inputs are part of what the call cache keys
+on, and six tasks have a reworded one: hifiasm, PAV, dipcall and the
+two Flagger tasks of the assembly stages, the joint call's split and
+the trgt-lps gather. **A project in the middle of a cohort should stay
+on 1.3.1 or 1.3.2**: on 1.3.3 those tasks compute again where their
+stage is submitted again. A new project, and a project whose runs are
+finished, lose nothing.
+
+<details>
+<summary>Details</summary>
+
+- A list of sample ids that is not there (`--samples-file`) ends in a
+  message, not a Python traceback.
+
+</details>
+
 ## 1.3.2
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

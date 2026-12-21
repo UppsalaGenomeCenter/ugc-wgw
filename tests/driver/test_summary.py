@@ -540,7 +540,7 @@ class DigestHelpersTest(unittest.TestCase):
 class PangenomeCallRateTest(unittest.TestCase):
     """The cohort page lists a member whose call rate in the graph VCF is low for its own cohort (summary_cohort.low_call_rate)."""
 
-    # the hundred members of a chr20 graph on the cluster (2026-11-26), sorted: median 0.9245, 46 of them below 0.90
+    # call rates shaped like those of a hundred-member chr20 graph, sorted: median 0.9245, 46 of them below 0.90
     P100 = [
         0.8176, 0.8177, 0.8420, 0.8540, 0.8546, 0.8554, 0.8557, 0.8564, 0.8592, 0.8609, 0.8611, 0.8618, 0.8618, 0.8621, 0.8632, 0.8665, 0.8678,
         0.8688, 0.8699, 0.8701, 0.8719, 0.8719, 0.8731, 0.8751, 0.8758, 0.8759, 0.8786, 0.8802, 0.8806, 0.8807, 0.8821, 0.8827, 0.8855, 0.8862,
@@ -719,8 +719,8 @@ class IdentityTest(unittest.TestCase):
         self.assertIn("<circle", sv.scatter([], [("S1", 0.0, 0.0, "")]))   # one point: a degenerate range is widened
 
     def test_related_hub(self):
-        """A member related to related_hub_min members or more is the anomaly (in a cohort of 864, one member related to 858
-        of 863, with the highest heterozygosity): it fails `related_hub`, its partners are not flagged on its account, and
+        """A member related to related_hub_min members or more is the anomaly (in a large cohort, one member related to
+        nearly every other, with the highest heterozygosity): it fails `related_hub`, its partners are not flagged on its account, and
         the pass list keeps them; a real pair among the partners is still handled by sheet order."""
         from ugc_wgw import summary_cohort as sc
         thr = dict(summary.DEFAULT_THRESHOLDS)
@@ -749,7 +749,7 @@ class IdentityTest(unittest.TestCase):
         loose = sc.identity_flags(pairs, members, digests, order, dict(thr, related_hub_min=20))
         self.assertEqual(sorted(f["code"] for f in loose["M03"]), ["related"])
         self.assertNotIn("related_hub", {f["code"] for f in loose["HUB"]})
-        # a mild mixture has its partners between 0.1 and 0.2 (the 864 cohort's second and third hub): counted from 0.1
+        # a mild mixture has its partners between 0.1 and 0.2 (seen twice in a large cohort): counted from 0.1
         # it fails, and the partner it shares a pair of 0.2 or more with is not warned on its account
         mild = [{"sample_a": "MILD", "sample_b": m, "relatedness": 0.15, "ibs0": 600, "expected": None} for m in others[:11]]
         mild.append({"sample_a": "MILD", "sample_b": "M12", "relatedness": 0.21, "ibs0": 550, "expected": None})

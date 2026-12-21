@@ -665,7 +665,7 @@ def _attention_html(present: list[dict[str, object]], link, cid: str) -> str:  #
 def low_call_rate(values: dict[str, float]) -> dict[str, object]:
     """The members whose call rate in the graph VCF is low for their own cohort: below the median by more than three
     scaled MADs (`low_outliers`, with the bound as `low_bound`). The rate has no absolute scale: it falls as a cohort
-    grows (the same twenty members of the 864: 0.949 in a chr20 graph of 20, 0.914 in one of 100), so a fixed limit
+    grows (the same twenty members: 0.949 in a chr20 graph of 20, 0.914 in one of 100), so a fixed limit
     lists nobody in a small cohort and half of a large one (DESIGN §18, 2026-11-26)."""
     med, mad, outliers = _outliers(values)
     if med is None or not mad:
@@ -1284,8 +1284,8 @@ def identity_flags(pairs: list[dict[str, object]], members_tbl: list[dict[str, o
     parent of a declared pair outside pedigree_relatedness_min..max, or missing from the table), `related` (warn, both
     members of an undeclared pair at or above related_relatedness_max), `related_hub` (fail, a member related at
     related_hub_relatedness_min or more to related_hub_min members or more: contamination, whose pairs count against nobody
-    else; the count starts at 0.1, below the `related` warning, because a mild mixture has its partners there: the 864
-    cohort's second and third hub, 2026-11-16), `het_outlier` (warn, heterozygosity ratio beyond
+    else; the count starts at 0.1, below the `related` warning, because a mild mixture has its partners there),
+    `het_outlier` (warn, heterozygosity ratio beyond
     median ± het_ratio_mad_max scaled MADs, from four members), and `sex_mismatch` (warn) for a member whose own run
     predates the somalier extract when cohort_qc's chrX call disagrees with the sheet or the coverage inference."""
     flags: dict[str, list[dict[str, object]]] = {sid: [] for sid in order}
@@ -1722,7 +1722,7 @@ def build_cohort_digest(cohort: Cohort, members: dict[str, dict[str, object]], c
         tmed, tmad, _ = _outliers(tvalues) if tvalues else (None, None, [])
         tmax = thr.get("tr_outlier_count_mad_max", 3.0)
         # scaled MADs (1.4826 x MAD, a standard deviation for a normal count), as the stage's own locus rule: the plain MAD
-        # flagged 62 of 864 members (7%) on the first production cohort, the scaled one 29
+        # flagged 7% of the members of a large cohort, the scaled one half as many
         tlimit = (tmed + tmax * 1.4826 * tmad) if (tmed is not None and tmad is not None and len(tvalues) >= 4) else None
         for sid, v in tvalues.items():
             if tlimit is not None and v > tlimit and tmad:   # a constant cohort (mad 0) flags nobody

@@ -13,7 +13,11 @@ from .util import UgcError, sha256_text, utc_now
 
 def read_ids(path: Path) -> list[str]:
     ids: list[str] = []
-    with open(path) as fh:
+    try:
+        fh = open(path)
+    except OSError as exc:
+        raise UgcError(f"cannot read the list of sample IDs {path}: {exc.strerror or exc}") from None
+    with fh:
         for line in fh:
             s = line.strip()
             if not s or s.startswith("#"):

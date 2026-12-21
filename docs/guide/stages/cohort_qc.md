@@ -71,5 +71,5 @@ ancestry table and report when run (chapter 07). What the numbers mean:
 A member whose run predates 0.14 (no extract among its outputs) is extracted
 inside the stage from its aligned BAM: 1 CPU, 2 GB, a few minutes, cached by
 BAM, sites file and reference, so it happens once however many cohorts the
-member joins. The stage therefore runs on the 864 cohort without
-re-running anything per sample (chapter 10).
+member joins. The stage therefore runs on a cohort from before the
+extract without re-running anything per sample (chapter 10).

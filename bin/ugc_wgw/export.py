@@ -381,7 +381,7 @@ def mito_rows(digests: dict[str, dict[str, object]], cohort_haplogroups: list[di
         major = str(collapsed.get("major_haplotype") or "")
         if not major:
             # a run before 0.15 has no collapsed summary: the most abundant haplotype is the major one, as the collapse defines it
-            # (the 864 cohort, 2026-11-09: 864 haplogroups made in cohort_merge and none counted, for want of this)
+            # (a cohort whose runs predate it had every haplogroup made in cohort_merge and none counted, for want of this)
             best = max((h for h in haps if isinstance(h, dict)), key=lambda h: _num(h.get("estimated_abundance")) or 0.0, default=None)
             major = str(best.get("label") or "") if best else ""
         for h in haps:

@@ -585,7 +585,7 @@ task ugc_wgw_tr_screen {
                 alleles.sort(key=lambda a: (-a["copies"], -a["al"]))
                 n_path = sum(1 for a in alleles if a["class"] == "pathogenic")
                 # a homozygous call of an expanded allele at a recessive locus is two alleles or one with the other dropped out:
-                # said only where it matters (it was on every homozygous row, 5,043 of them on an 864-member cohort)
+                # said only where it matters (it was on every homozygous row, thousands of them on a large cohort)
                 if r["inheritance"] in ("AR", "XR") and ploidy == 2 and gt[0] == gt[1] and any(a["class"] in ("pathogenic", "intermediate") for a in alleles):
                     notes.append("hom_call")
                 if chrom == "chrX" and ((sx == "XY" and ploidy == 2) or (sx == "XX" and ploidy == 1)):

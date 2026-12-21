@@ -196,7 +196,7 @@ the old ones. What to know before choosing them:
 
 - The defaults stay pbmm2, DeepVariant and hifiasm. The evidence for the
   pblab tools is PacBio's own HG002 figures and this pipeline's
-  comparisons on chr20 of the GIAB trio (chapters 12 and 15); production
+  comparisons on chr20 of the GIAB trio (chapter 12); production
   genomes compared on the cluster are what would make them the default.
 - A sample is recomputed from the changed step on: with pbalign from the
   alignment (everything), with pbdv alone from the small-variant call

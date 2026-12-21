@@ -72,8 +72,8 @@ to start reads it (every task launch re-reads the file when it changed).
 below under "A worked policy".
 
 Since 1.0.0 the file the installer writes is not empty: thirty tasks
-that take seconds or a few minutes on a whole genome (the mean of 864
-genomes is five minutes at most) get a limit of one hour in the place
+that take seconds or a few minutes on a whole genome (five minutes at most as the
+mean over a large cohort) get a limit of one hour in the place
 of the site default of three days. A short limit lets SLURM's backfill
 start them in gaps, and it bounds a job that hangs: on a shared file
 system a handful of two-second tasks slept to the three-day limit, and
@@ -383,7 +383,7 @@ per task). What it does and why:
   at 46 to 68 GB with 2.2.1, when its request was 128 GB); upstream's own
   default since v4.1.0 is 32 threads and 32 GB, and a row at 16 threads
   and 16 GB lets three run on a 48-core node. `pbsamoa_merge` goes the
-  other way: 59 of 64 GB at 20x on the 864-member cohort, so 64 GB at
+  other way: 59 of 64 GB at 20x on a large cohort, so 64 GB at
   least (upstream's input `pbsamoa_merge_mem_gb` defaults to 32; the
   policy row decides here).
 - **Time limits that let backfill work.** The site default is three days

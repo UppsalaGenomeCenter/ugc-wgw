@@ -1454,8 +1454,8 @@ def parse_somalier_pairs(lines: Iterable[str]) -> list[dict[str, object]]:
 def related_hubs(pairs: Iterable[dict[str, object]], *, lo: float, hi: float, hub_min: int,
                  among: set[str] | None = None) -> dict[str, int]:
     """Members "related" to hub_min members or more, with how many: a contaminated or mixed sample shares
-    heterozygous sites with everybody, so somalier's relatedness to the whole population rises (the 864 cohort,
-    2026-11-09: one sample at 0.1 to 0.35 with 858 of 863). Counted over the pairs with lo <= relatedness < hi that
+    heterozygous sites with everybody, so somalier's relatedness to the whole population rises (seen in a large
+    cohort: one sample at 0.1 to 0.35 with nearly every other member). Counted over the pairs with lo <= relatedness < hi that
     the sheet's pedigree does not explain, both members in `among` when given. The hubs are taken out one by one,
     the most connected first, until nobody reaches hub_min: a hub's pairs count against nobody else."""
     undeclared: list[tuple[str, str]] = []
@@ -1629,9 +1629,9 @@ def parse_tr_samples(lines: Iterable[str]) -> list[dict[str, object]]:
 def parse_tr_screen(lines: Iterable[str]) -> dict[str, object]:
     """cohort_tr's screen, streamed: the rows worth a look, the worst first, and the member counts per class. Worth a
     look: a `pathogenic` or `intermediate` class, or a note that says the call itself is in doubt (TR_SCREEN_DOUBT).
-    The other classes are counted and summarised per locus by the stage's own table: on an 864-member cohort the
-    earlier rule (any class but normal, any note, any borderline value) listed 30,482 of 63,072 rows, 674 of them
-    pathogenic or intermediate. The table has members x 73 rows."""
+    The other classes are counted and summarised per locus by the stage's own table: on a large cohort the
+    earlier rule (any class but normal, any note, any borderline value) listed about half of the rows, one in
+    a hundred of them pathogenic or intermediate. The table has members x 73 rows."""
     cols: list[str] = []
     findings: list[dict[str, object]] = []
     by_class: dict[str, int] = {}

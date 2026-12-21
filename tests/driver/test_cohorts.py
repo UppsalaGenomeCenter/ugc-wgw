@@ -34,6 +34,12 @@ class CohortsTest(unittest.TestCase):
         samples.add_samples(self.db, self.events, write_tsv(self.tmp, [{"sample_id": "S4", "hifi_reads": "s4.bam"}], "s4.tsv"))
         self.assertEqual(self.db.get_cohort("C1").members, ["S3", "S1", "S2"])
 
+    def test_a_list_that_is_not_there_is_an_error_not_a_traceback(self):
+        from ugc_wgw import cohorts
+        from ugc_wgw.util import UgcError
+        with self.assertRaisesRegex(UgcError, "cannot read the list of sample IDs .*absent.txt"):
+            cohorts.read_ids(Path(tempfile.mkdtemp()) / "absent.txt")
+
     def test_guide_example_list(self):
         example = Path(__file__).resolve().parents[2] / "docs" / "guide" / "examples" / "cohort.txt"
         self.assertEqual(cohorts.read_ids(example), ["HG002", "HG003", "HG004", "NA12878"])

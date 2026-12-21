@@ -345,7 +345,7 @@ found. Sections:
 - Cards: samples, cohorts, runs by status, automatic retries, resource
   escalations, tasks and call-cache hits, summed run time and campaign
   span.
-- At scale (the 864-sample run, 2026-10-30): the timeline becomes one lane
+- At scale the timeline becomes one lane
   per stage above 200 runs (runs in flight over time as an area, failures
   and cancellations as ticks, hover for the run); the concurrency lines keep
   at most four points per pixel column; the Runs and Per subject tables
@@ -479,8 +479,8 @@ rebuilds once after each) and rebuilt otherwise
 about 15 s of pure Python on the chr20 smoke data and 30 to 40 s for a
 whole-genome sample (the 937,000-locus TRGT VCF and the 500 bp mosdepth
 bed, six million windows, are streamed), so the first `summary` after a
-schema change rebuilds a cohort of 864 in seven to ten hours on one
-process; `--jobs N` builds N in parallel (864 members in about half an hour
+schema change rebuilds a cohort of several hundred in seven to ten hours
+on one process; `--jobs N` builds N in parallel (about half an hour
 with 16), and a progress line says how many are done and how long is left.
 Each digest is written the moment it is built, so an interrupted run
 resumes where it stopped. Set `project_url` in `config.json` to the

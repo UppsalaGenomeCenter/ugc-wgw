@@ -216,7 +216,7 @@ task ugc_wgw_trgt_lps {
 
 task ugc_wgw_trgt_lps_gather {
   meta {
-    description: "The per-shard trgt-lps tables as one: the first shard's header, then every shard's rows in shard order (one locus per row; trgt-lps computes per locus, so sharding by contig is exact). Replaces one trgt-lps over the whole cohort VCF, which took 13h52m for 864 samples (2026-10-30)"
+    description: "The per-shard trgt-lps tables as one: the first shard's header, then every shard's rows in shard order (one locus per row; trgt-lps computes per locus, so sharding by contig is exact). Replaces one trgt-lps over the whole cohort VCF, which took 13h52m for several hundred samples"
     outputs: {
       lps: {
         description: "<out_prefix>.lps.tsv"

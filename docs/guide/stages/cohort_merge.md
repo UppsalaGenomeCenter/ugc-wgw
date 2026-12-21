@@ -74,7 +74,7 @@ sets (`bcftools merge` over one contig, no scatter): `…mt_small_variants.vcf.g
 and `…mt_svs.vcf.gz`, where `0/0` means mitorsaw reported no alternate
 allele for that member at the site, and `…mt_haplogroups.tsv`, every
 member's haplogroups in one table. A member whose per-sample run predates
-the collapse (the 864) is collapsed and classified inside the stage from
+the collapse is collapsed and classified inside the stage from
 its mitorsaw VCF and JSON (seconds each; the driver names them once), so
 an existing cohort gets its mitochondrial sets without any per-sample
 re-run (chapter 10). The GLnexus branch takes its own shard list without

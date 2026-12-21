@@ -416,7 +416,7 @@ SLURM_PARTITION_GPU=""; SLURM_ACCOUNT_GPU=""; SINGULARITY_NV=0; TASK_SCRATCH_ENV
 # A later install without --site takes the site file the last install kept (<prefix>/site.cfg). A prefix whose
 # installed version was rendered with a partition or an account, and that has no kept file (installs before 0.23.4),
 # is refused: the new miniwdl.cfg would lose the account, the partition, the scratch variable and the task limits
-# without a word, and its jobs would be submitted that way (the 864 cohort's 0.23.2 install, 2026-11-16).
+# without a word, and its jobs would be submitted that way (it happened at an install of 0.23.2).
 site_kept="$prefix/site.cfg"
 if [ -z "$site" ]; then
   if [ -f "$site_kept" ]; then
@@ -627,7 +627,7 @@ while IFS=$'\x1f' read -r kind entry subdir names _; do
   if mkdir -p "$references/$subdir" 2>/dev/null && [ -w "$references/$subdir" ]; then
     # a file that is already there with the same content is left alone, modification time included: miniwdl's call
     # cache takes an input file that is newer than the cache entry for a changed one, and every install rewrote
-    # these (the 864's split step ran again after an upgrade for its list of chromosomes; 2026-11-29)
+    # these (a graph's split step ran again after an upgrade for its list of chromosomes)
     for f in $names; do
       cmp -s "$dest/code/references/$f" "$references/$subdir/$f" || cp "$dest/code/references/$f" "$references/$subdir/"
     done

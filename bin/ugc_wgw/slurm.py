@@ -7,7 +7,7 @@ for every try, and SLURM writes each job's own output to `<task dir>/slurm-<id>.
 (miniwdl 1.15) keeps every try in the same directory: `work`, `stdout.txt`, `stderr.txt` for the first,
 `work2`, `stdout2.txt`, `stderr2.txt` for the second; older layouts put earlier tries under `call-x/failedN/`.
 Job ids therefore come from the sbatch log and from the `slurm-<id>.out` names, so a retried task's earlier jobs
-reach the accounting too (the 864-sample run's first cohort_call had 52 such jobs, 2026-10-30).
+reach the accounting too (the joint call of a large cohort had 52 such jobs).
 """
 from __future__ import annotations
 

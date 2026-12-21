@@ -85,14 +85,13 @@ trusted. `call_note` is `ok`; `few_uncalled` or `mostly_uncalled`;
 `not_assessable`; or `threshold_or_frame_suspect` when more than a fifth
 of the cohort's alleles fall above or below the benign range, which is a
 statement about the thresholds and TRGT's frame at that locus, not about
-the members (on the first 864-member cohort: CPEO_POLG and DBQD2_XYLT1
-almost entirely above benign, OPDM1_LRP12, SCA8 and DMD largely below it,
-FRAXE with 271 members intermediate). The cohort page lists the
+the members (in a large cohort some loci sit almost entirely above
+the benign threshold and others largely below it). The cohort page lists the
 pathogenic and intermediate rows and any call in doubt; the other classes
 are counted there and per locus, and every row is in `screen.tsv`. Some
 pathogenic-class counts are large because the allele is common and
-incompletely penetrant, not because the screen is wrong (FECD3_TCF4: 64
-of 864 members), and at a recessive locus most rows are carriers
+incompletely penetrant, not because the screen is wrong (FECD3_TCF4,
+for one), and at a recessive locus most rows are carriers
 (`mode_match`).
 
 ## The outlier scan
@@ -115,18 +114,18 @@ too few calls. The 62 ordinary loci that overlap a named one (the same
 repeat genotyped a second time under another motif) carry `named_locus`,
 and outliers there or at the named loci do not count towards the
 per-member figure that the cohort page plots and flags
-(`tr_outlier_count_high`: beyond the median + 3 scaled MADs). On the first
-production cohort that figure had a median of 75 per member; it was
-higher for the members whose ancestry was rare in the cohort (11 of 14
-flagged) and rose as depth fell (r = −0.43), so a flagged member is first
+(`tr_outlier_count_high`: beyond the median + 3 scaled MADs). In a large
+cohort that figure was higher for the members whose ancestry was rare
+in the cohort and rose as depth fell, so a flagged member is first
 of all one of those two, and only then a sample to look at.
 
 | Driver fills | You may override |
 | --- | --- |
 | `cohort_id`, `sample_ids`, `sample_sexes` (the sex group as `cohort_freq` derives it), `trgt_vcf`, `trgt_vcf_index`, `trgt_lps` (the cohort's `cohort_merge` outputs) | `outlier_min_bp` (50), `outlier_mad_min` (5.0), `outlier_min_called` (20), `outlier_max_carrier_fraction` (0.01), `outlier_max_carriers_min` (2), `screen_borderline_bp` (6), `top_outliers_per_member` (20), `tr_disease_loci_override`, `stats_mem_gb` (2), `screen_mem_gb` (2), `gather_mem_gb` (4) |
 
-Resources: chapters 12 and 15. Two minutes on the smoke cohort; half a core-hour
-on 864 members (26 shards of about 30 seconds, 444 MB at most).
+Resources: chapter 12. Two minutes on the smoke cohort; half a core-hour
+on several hundred members (26 shards of about 30 seconds, 444 MB at
+most).
 
 Outputs (`<cohort_id>.tr.GRCh38_GIABv3.`): `screen.tsv` (one row per
 member and named locus), `screen_loci.tsv` (one row per named locus),

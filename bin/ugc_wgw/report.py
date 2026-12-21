@@ -177,7 +177,7 @@ def big_table(headers: list[str], rows: list[list[object]], *, what: str, open_b
               row_status: list[str] | None = None) -> str:
     """A sortable table that stays inline below `open_below` rows and otherwise folds into <details> with a
     type-to-filter box (JS: rows whose text does not contain the typed text are hidden). `what` names the rows
-    in the summary line ("864 members (462 with a QC warning)")."""
+    in the summary line ("800 members (400 with a QC warning)")."""
     table = _table(headers, rows, row_status=row_status)
     if len(rows) < open_below:
         return table
@@ -231,7 +231,7 @@ def _step_series(iv: list[tuple[float, float]], t0: float, t1: float) -> tuple[l
 
 def _per_pixel(pts: list[tuple[float, int]], t0: float, span: float, width: float) -> list[tuple[float, int]]:
     """Keep at most the first, lowest, highest and last point of every pixel column: the drawn shape is the same
-    and 160,000 points (the 864-sample run's tasks) become about 3,000."""
+    and 160,000 points (the tasks of a run of several hundred samples) become about 3,000."""
     out: list[tuple[float, int]] = []
     col: list[tuple[float, int]] = []
     cur = None

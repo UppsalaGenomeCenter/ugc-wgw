@@ -112,8 +112,8 @@ warning for a covariate group that is missing, and the islands.
 
 **Count islands, not pairs.** The variants of one haplotype are in
 linkage, so an island with a real association has several pairs at the
-rate: on the first whole cohort (861 members) 101,695 pairs stood on
-10,180 islands, a median of three per island and up to 169. The islands
+rate: in a large cohort the pairs stood on a tenth as many islands, a
+median of three per island and up to more than a hundred. The islands
 table is the result; the top table says which variants.
 
 **The inflation factors** are the median test statistic over the value
@@ -153,6 +153,6 @@ tables hold their headers and the summary a note. The model has a dozen
 covariates; forty members is the least it can say anything with, and
 hundreds are where it becomes useful.
 
-Resources, from 861 members: 26 shard jobs of three minutes and 1.1 GB
+Resources, from a cohort of several hundred: 26 shard jobs of three minutes and 1.1 GB
 on one core each, four minutes for the matrix, one for the gather (3.2
 GB for 2.4 million pairs); a quarter of an hour for the stage.

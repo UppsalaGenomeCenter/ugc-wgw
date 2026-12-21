@@ -304,7 +304,7 @@ workflow ugc_wgw_cohort_methyl {
   # ---- the tables the driver reads, and provenance ----
 
   # the summary reads four small files per member; as four tars they are four inputs, not four per member (0.23.2:
-  # the bind list of 864 members' files was longer than Slurm takes on a command line)
+  # the bind list of several hundred members' files was longer than Slurm takes on a command line)
   call Bundle.ugc_wgw_files_bundle as bundle_events { input:
     files = ugc_wgw_methbat_profile_bg.events,
     name = "~{out_prefix}.member_events",

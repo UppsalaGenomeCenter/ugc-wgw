@@ -290,8 +290,8 @@ class RankEndToEnd(unittest.TestCase):
 
 
 class RelatedHubTest(unittest.TestCase):
-    """A contaminated sample looks related to everybody (the 864 cohort's first ranking, 2026-11-13: one member taken
-    first and 858 held back as its relatives). It is left out, and its pairs hold nobody back."""
+    """A contaminated sample looks related to everybody (the first ranking of a large cohort: one member taken
+    first and nearly all others held back as its relatives). It is left out, and its pairs hold nobody back."""
 
     def test_hubs_are_found_most_connected_first_and_real_pairs_are_left_alone(self):
         from ugc_wgw import summary_parsers as sp

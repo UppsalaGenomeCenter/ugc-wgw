@@ -197,7 +197,7 @@ what the warnings prevent.
   files in one task: a task that takes one file per member reaches it at
   some 3,400 members, one that takes a VCF and its index per member at
   about 1,700. Up to 0.23.1 `cohort_methyl`'s summary took four files per
-  member and failed at 864 with the cell-type estimates; since 0.23.2 it
+  member and failed at several hundred with the cell-type estimates; since 0.23.2 it
   reads them as four tars. If another task meets the limit, the remedy is
   in the workflow (fewer inputs per task), not in the project: report it.
   Beyond the submit line, Linux allows 2 MB of arguments to one program,

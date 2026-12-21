@@ -109,8 +109,8 @@ contig with its length, GC, N bases and runs, telomeric bases at each end
 |---|---|
 | `sample_id`, `hifi_reads`; in trio mode `father_id`, `mother_id`, `father_hifi_reads`, `mother_hifi_reads` | `assembler` (`hifiasm`), `read_aligner` (`minimap2`; from the project's `assembly_aligner`), `pbhifiasm_memory_preset` (`FAST_MODE`), `hifiasm_telomere_motif` (`CCCTAA`; empty = off), `hifiasm_extra_params`, `hifiasm_threads` (48), `hifiasm_mem_gb` (192), `yak_threads` (24), `yak_mem_gb`, `yak_params`, `hifiasm_trio_params`, `trio_low_depth_gb` (90), `keep_read_alignment` (false: the reads-to-assembly BAM is tens of GB per sample), `flagger_align_threads` (32), `flagger_align_mem_gb` (64), `flagger_threads` (16), `flagger_mem_gb` (16), `trioeval_c`, `trioeval_d` (the binning's) |
 
-Resources: hifiasm 48 CPUs and 192 GB (two hours and at most 131 GB over
-861 genomes at 20 to 30x; 288 GB until 1.0.0); yak 24 CPUs and 70 or 50 GB
+Resources: hifiasm 48 CPUs and 192 GB (two hours and at most 131 GB on
+genomes at 20 to 30x; 288 GB until 1.0.0); yak 24 CPUs and 70 or 50 GB
 per parent; the Flagger alignment 32 CPUs and 64 GB (the whole diploid
 assembly indexed at once; 48 GB used at most), bam2cov and hmm_flagger 16
 CPUs and 16 GB (6 GB used); trioeval 8 CPUs and 48 GB. The site's default

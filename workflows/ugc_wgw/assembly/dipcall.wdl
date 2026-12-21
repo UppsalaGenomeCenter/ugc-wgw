@@ -46,7 +46,7 @@ task ugc_wgw_dipcall {
       description: "Threads per minimap2 (-t); make -j2 aligns both haplotypes at once, so the task takes twice this"
     }
     mem_gb: {
-      description: "Memory (GB) for two concurrent minimap2 asm5 runs against GRCh38; 46 GB the highest of 861 genomes"
+      description: "Memory (GB) for two concurrent minimap2 asm5 runs against GRCh38; 46 GB the highest seen over a large cohort"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"

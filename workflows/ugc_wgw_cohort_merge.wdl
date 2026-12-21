@@ -399,7 +399,7 @@ workflow ugc_wgw_cohort_merge {
     runtime_attributes = default_runtime_attributes
   }
 
-  # trgt-lps per merge shard (one trgt-lps over the whole cohort VCF took 13h52m for 864 samples), gathered in
+  # trgt-lps per merge shard (one trgt-lps over the whole cohort VCF took 13h52m for several hundred samples), gathered in
   # shard order, which is the cohort VCF's contig order
   scatter (shard_index in range(n_shards)) {
     call Trgt.ugc_wgw_trgt_lps { input:

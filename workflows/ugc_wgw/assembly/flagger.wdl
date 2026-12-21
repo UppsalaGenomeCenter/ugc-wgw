@@ -149,7 +149,7 @@ task ugc_wgw_flagger_correct_bam {
       description: "Threads (BAM I/O)"
     }
     mem_gb: {
-      description: "Memory (GB); 0.14 GB the highest of 861 genomes"
+      description: "Memory (GB); 0.14 GB the highest seen over a large cohort"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"
@@ -241,7 +241,7 @@ task ugc_wgw_flagger_hmm {
       description: "Threads"
     }
     mem_gb: {
-      description: "Memory (GB); 6.3 GB the highest of 861 genomes"
+      description: "Memory (GB); 6.3 GB the highest seen over a large cohort"
     }
     runtime_attributes: {
       description: "Runtime attribute structure"

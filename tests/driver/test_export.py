@@ -109,7 +109,7 @@ class RowsTest(unittest.TestCase):
         tg = export.targeted_summary({"S1": d}, {"ALL": {"S1": "ALL"}})
         self.assertEqual((tg["mito"]["multi_haplotype"], tg["mito"]["minor_abundance_median"], tg["mito"]["flagged"]), (["S1"], 0.03, ["S1"]))
         # a run before 0.15 (no collapsed summary, no haplogroups of its own): the haplogroups come from cohort_merge's gathered
-        # table and the most abundant haplotype is the major one, so the cohort counts it (the 864 cohort counted none)
+        # table and the most abundant haplotype is the major one, so the cohort counts it (such a cohort counted none)
         legacy = make_digest("S3")
         legacy["targeted"]["mitorsaw"]["collapsed"] = {}
         for h in legacy["targeted"]["mitorsaw"]["haplotypes"]:

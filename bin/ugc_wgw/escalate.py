@@ -23,7 +23,7 @@ with `--learned`, for promotion to the site policy.
 A wall time is learned only when the try that finished needed it. A task killed at its limit is not always a slow
 task: one that hung (its processes asleep, nothing written) is killed at the same limit and finishes in minutes
 when it is started again. Its doubled limit taught every later run to wait twice as long for the next one that
-hangs (seen on the cluster 2026-12-09: three jobs of 255). So the time the finishing try took, counted from the
+hangs (seen on a cluster: three jobs of 255). So the time the finishing try took, counted from the
 escalation message that preceded it, has to reach TIME_NEEDED_SHARE of the limit that message replaced; otherwise
 the event `resources.not_learned` says what was left out. Memory is learned as before: a kill for memory is never
 a task asleep. `ugc-wgw resources --forget <task>` removes what a project learned for a task.

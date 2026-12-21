@@ -99,7 +99,7 @@ workflow ugc_wgw_cohort_call {
       description: "true: per-sample VCFs keep hom-ref sites and drop only uncalled genotypes (upstream parity); false: keep only sites where the sample carries an alt allele"
     }
     split_threads: {
-      description: "+split processes (one per contig) and per-sample concatenations running at once in the split task (default 16: 2h14m at 8 for 864 samples, 2026-10-30; +split itself is single-threaded)"
+      description: "+split processes (one per contig) and per-sample concatenations running at once in the split task (default 16: 2h14m at 8 for several hundred samples; +split itself is single-threaded)"
     }
     split_mem_gb: {
       description: "Memory (GB) for the split; default 8 + 0.005 per sample per thread (one output stream per sample in every +split process)"

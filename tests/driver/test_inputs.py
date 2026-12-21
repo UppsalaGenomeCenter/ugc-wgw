@@ -276,7 +276,7 @@ class InputsTest(unittest.TestCase):
 
     def test_reference_map_keys(self):
         """A map rendered by an older version lacks the keys the entrypoints read: refused before any job, naming them
-        (the 864's cohort_methyl at 0.16.0 failed in the engine with `Map key not found` on a 0.15.0 map)."""
+        (a cohort_methyl at 0.16.0 failed in the engine with `Map key not found` on a 0.15.0 map)."""
         from ugc_wgw.stages import ref_map_keys, wdl_path
         keys = ref_map_keys(wdl_path(self.cfg.code_dir, "cohort_methyl"))
         self.assertTrue({"methbat_map", "methbat_report_regions_tsv", "methbat_atlas_tsv", "name"} <= keys, keys)
@@ -648,7 +648,7 @@ class InputsTest(unittest.TestCase):
 
     def test_any_version_takes_the_run_that_ended_last_not_the_highest_attempt(self):
         """Attempt numbers start at 1 in every version, so across versions the latest success is the one that ended
-        last (the 864 cohort, 2026-11-16: cohort_mqtl was given cohort_methyl's attempt 3 of 0.16.0 instead of
+        last (seen in a project of several versions: cohort_mqtl was given cohort_methyl's attempt 3 of 0.16.0 instead of
         attempt 1 of 0.23.2, and so no cell fractions)."""
         old = seed_success(self.cfg, self.db, "singleton", "sample", "S1", {"sample_id": "S1"}, version="0.0.9", attempt=3)
         self.db.conn.execute("UPDATE runs SET finished_at = '2026-01-01T00:00:00Z' WHERE run_id = ?", (old.run_id,))

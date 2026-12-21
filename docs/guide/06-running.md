@@ -526,9 +526,8 @@ are the relatives it does not mention. `--pass-on all` also demands an
 assembly without a QC fail. Read the Identity section of the cohort page
 before trusting the list: a `pedigree_mismatch` is as often a sheet error
 as a sample swap, and a frequency panel that must hold unrelated
-individuals only still needs the declared families thinned by hand. The
-members of the 864
-cohort, whose runs predate the extract, are extracted inside the stage from
+individuals only still needs the declared families thinned by hand. Members
+whose runs predate the extract are extracted inside the stage from
 their aligned BAMs; nothing per sample re-runs (chapter 10).
 
 ## Retrying

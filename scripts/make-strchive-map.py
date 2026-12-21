@@ -55,8 +55,8 @@ GENERATOR_VERSION = "1.1.0"
 ORDINARY_ID = re.compile(r"^chr[^_]+_\d+_\d+_")
 # benign_max >= pathogenic_min in STRchive itself: one or two copies apart, read by hand (2026-11-11, v2.4.4)
 NESTED_RANGES = {"HMNR7_VWA1", "pre-MIR7-2_CHNG3"}
-# thresholds that do not count the catalog's repeat unit, read by hand from STRchive's `details` (2026-11-11, v2.4.4). On an
-# 864-member cohort ADTKD_MUC1 classed 88 members pathogenic and 776 below benign by TRGT's motif counts against these.
+# thresholds that do not count the catalog's repeat unit, read by hand from STRchive's `details` (2026-11-11, v2.4.4). On a
+# large cohort ADTKD_MUC1 classed one member in ten pathogenic and the rest below benign by TRGT's motif counts against these.
 NOT_COPY_COUNTED = {
     "ADTKD_MUC1": "the disease variant is one inserted base in a 7-cytosine tract inside one unit of a 60 bp VNTR; STRchive's "
                   "thresholds (benign 7, pathogenic 8) count that tract, not copies of the unit, and TRGT's motif counts cannot "

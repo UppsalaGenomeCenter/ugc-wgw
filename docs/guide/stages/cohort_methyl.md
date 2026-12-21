@@ -63,7 +63,7 @@ it is `InsufficientData`; the summary notes the labels below that.
 | --- | --- |
 | `cohort_id`, `sample_ids`, `cpg_pileup_beds`, `methbat_profiles`, `methbat_reports` (null for a member whose run predates the report), `sample_labels` (`;`-joined per member: the sex group, then `column=value` of `methyl_label_columns`) | `compare_pairs` (`["XX:XY"]`, `baseline:compare`; empty = none), `leave_one_out` (false), `background_min_datasets` (10), `zscore_min` (3.0), `methyl_delta_min` (20), `run_joint_segment` (false), `run_deconvolve` (true), `build_mem_gb` (8), `profile_mem_gb` (4), `joint_segment_threads` (8), `joint_segment_mem_gb` (32), `summary_mem_gb` (4) |
 
-Resources: chapters 12 and 15. The whole stage is minutes on the smoke
+Resources: chapter 12. The whole stage is minutes on the smoke
 cohort and well under an hour at 800 members without the joint segmentation.
 
 Outputs (`<cohort_id>.methyl.GRCh38_GIABv3.`): the background TSV, the

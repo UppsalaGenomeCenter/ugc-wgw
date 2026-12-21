@@ -1,5 +1,5 @@
 """`ugc-wgw upgrade --install`: a project moves to another installed version; the driver refuses a project whose
-engine paths are another version's (the 864 cohort's project at 0.12.6 under the 0.15.0 driver, 2026-11-07)."""
+engine paths are another version's (a project at 0.12.6 under the 0.15.0 driver)."""
 from __future__ import annotations
 
 import json
@@ -90,7 +90,7 @@ class UpgradeTest(unittest.TestCase):
         self.assertEqual(config.load(Path(self.proj)).code_dir, self.v1 / "code")   # nothing written
 
     def test_reference_map_of_another_version_is_refused(self):
-        # the 864's project after the first upgrade (2026-11-07): every engine path at 0.16.0, the map still the one
+        # a project after its first upgrade: every engine path at 0.16.0, the map still the one
         # rendered under versions/0.15.0, so cohort_methyl died in the engine on ref_map["methbat_map"]
         cfg = config.load(Path(self.proj))
         cfg.code_dir, cfg.miniwdl, cfg.miniwdl_cfg, cfg.venv_dir = (self.v2 / "code", self.v2 / "venv" / "bin" / "miniwdl",

@@ -46,7 +46,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertIn("node=call-x", c.message)
 
     def test_time_limit_in_the_jobs_own_output_file(self):
-        # where SLURM really writes it: sbatch runs in the task directory with no --output (864-sample run, 2026-10-30)
+        # where SLURM really writes it: sbatch runs in the task directory with no --output
         (self.task / "slurm_singularity.log.txt").write_text("14581229\n")
         (self.task / "slurm-14581229.out").write_text(
             "[ugc-wgw] scratch: /scratch/14581229 -> /mnt/scratch (TMPDIR)\n"

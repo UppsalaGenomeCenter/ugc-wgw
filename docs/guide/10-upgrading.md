@@ -131,7 +131,8 @@ call for it, and the sex its run used stays what 0.13 used (the coverage
 inference). Re-running `singleton` or `upstream` for an old member at 0.14
 replays every task but the three new ones from the call cache; sawfish
 onward recomputes only where the resolved sex differs from the coverage
-inference (none of the 864), and `downstream` then takes the resolved sex.
+inference (rare: none in a cohort of several hundred), and `downstream`
+then takes the resolved sex.
 
 ## Members from before 0.15 in `cohort_merge`
 
@@ -401,13 +402,14 @@ content has not changed is left as it is.
 
 ## 1.0.0: defaults from the first large cohort
 
-1.0.0 changes no tool. It sets thresholds and requests from 861
-assemblies and a hundred-member whole-genome graph:
+1.0.0 changes no tool. It sets thresholds and requests from the
+assemblies of a large cohort and a hundred-member whole-genome graph:
 
 - **Assembly QC thresholds are tighter** (chapter 13): a haplotype's
   length 2.7 to 3.2 Gb, Flagger's flagged share at most 5 %, the
   reliable fraction at least 0.80, het loss at most 0.10, concordance
-  with the reads at least 0.98. None of 861 assemblies is beyond them;
+  with the reads at least 0.98. None of that cohort's assemblies is
+  beyond them;
   pages made again at 1.0.0 judge earlier assemblies by them. The
   genotyping's missing-rate list starts at 3 points above the median.
   A project that wants the old values sets them under

@@ -32,7 +32,7 @@ paraphase	-	-	2:00:00	-	-
 ugc_wgw_hifiasm_assemble	-	-	12:00:00	-	-
 ugc_wgw_yak_count	-	-	4:00:00	-	-
 ugc_wgw_minimap2_align_asm	-	-	2:00:00	-	-
-# assembly calling and the pangenome: limits from the chr20 smoke on the cluster (PAV 29 min, the
+# assembly calling and the pangenome: limits from the chr20 smoke test on a cluster (PAV 29 min, the
 # genome-wide split 57 min and the chr20 graph 58 min at eight haplotypes); memory as declared until
 # the pilots (chapter 12, "The pangenome's sizes"). The catch-all's two hours would kill the split.
 ugc_wgw_flagger_align	-	-	6:00:00	-	-

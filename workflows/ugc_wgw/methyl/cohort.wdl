@@ -654,7 +654,7 @@ task ugc_wgw_methyl_summary {
   command <<<
     set -euo pipefail
 
-    # the per-member files arrive as tars (one input each instead of one per member: the bind list of 864 members
+    # the per-member files arrive as tars (one input each instead of one per member: the bind list of several hundred members
     # times four files was more than Slurm takes on a command line); the entries sort into the members' order
     unpack() {  # unpack <tar or nothing> <name>: <name>.list holds the extracted paths in order
       mkdir -p "$2"

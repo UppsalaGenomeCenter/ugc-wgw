@@ -10,7 +10,7 @@ cohort's variation the first n members hold, against the expectation for n membe
 of a member outside the first n is already there.
 
 Every ladder cohort is a prefix of one saved ranking (`--emit K`), so the cohorts are nested by construction.
-Stdlib only; reading the 864-member VCF takes minutes on one core.
+Stdlib only; reading the merged VCF of several hundred members takes minutes on one core.
 """
 from __future__ import annotations
 

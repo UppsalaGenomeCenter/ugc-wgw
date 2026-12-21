@@ -340,11 +340,29 @@ KEY=VALUE ...] [--basis allocated|requested] [--out FILE]`
 writes one self-contained HTML file (inline styles and charts, nothing
 fetched from the network, so it opens anywhere) summarising the project's
 runs. It is a technical summary of how the campaign ran, not of what it
-found. Sections:
+found. Since 1.4.0 it has the layout of the summary pages: the list of
+its sections at the side, a mark on a section that holds a failure or a
+warning, and the same tables and theme switch.
 
-- Cards: samples, cohorts, runs by status, automatic retries, resource
-  escalations, tasks and call-cache hits, summed run time and campaign
-  span.
+`ugc-wgw summary --run-report` writes it as `run-report.html` into the
+folder of the summary pages: the cohort page then links to it ("Run
+report" in its side list) and the report links back to the cohort
+pages that lie beside it. `report --out <that folder>/run-report.html`
+does the same for pages that are already there. Sections:
+
+- **Needs attention**, first: the samples or cohorts whose stage failed
+  and was not run again with success (by stage and kind of failure);
+  the task tries that failed and were run again inside their run (the
+  runs went on, but a few percent of one task's tries points at the
+  cluster); the tasks killed for time or memory and run again with
+  more; runs settled after their driver was lost; what got through at
+  a later attempt; tasks whose jobs wait an hour or more in the queue
+  at the median; interrupted driver sessions; runs still under way.
+  Each row says what it means, what to do, and links to the section
+  that has the detail.
+- Overview: samples, cohorts, runs by status, automatic retries,
+  resource escalations, tasks and call-cache hits, summed run time and
+  campaign span.
 - At scale the timeline becomes one lane
   per stage above 200 runs (runs in flight over time as an area, failures
   and cancellations as ticks, hover for the run); the concurrency lines keep

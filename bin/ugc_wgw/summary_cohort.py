@@ -2142,7 +2142,9 @@ def _cell_composition_html(dec: dict[str, object], summ: dict[str, dict[str, dic
     return body
 
 
-def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, project_name: str, project_url: str) -> str:
+def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, project_name: str, project_url: str,
+                  run_report: str = "") -> str:
+    """`run_report`: the file name of the run report beside the page, when there is one, for the side list."""
     c: dict[str, object] = d["cohort"]  # type: ignore[assignment]
     cid = str(c["id"])
     rows: list[dict[str, object]] = d.get("members", [])  # type: ignore[assignment]
@@ -2654,8 +2656,11 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
     marks = {sec: ("fail" if "fail" in worst.values() else "warn", len(worst),
                    ", ".join(f"{n} {code}" for code, n in sorted(sec_codes.get(sec, {}).items())))
              for sec, worst in sec_worst.items() if worst}
-    explore = (f'<div class="sub">more</div><a href="{_esc(cid)}.explore.html" title="any two metrics against each other, coloured by a grouping">'
-               "Explore: two metrics</a>") if len(present) >= 2 else ""
+    more = ([f'<a href="{_esc(cid)}.explore.html" title="any two metrics against each other, coloured by a grouping">Explore: two metrics</a>']
+            if len(present) >= 2 else [])
+    if run_report:
+        more.append(f'<a href="{_esc(run_report)}" title="how the runs went: failures, tasks run again, usage, timeline">Run report</a>')
+    explore = '<div class="sub">more</div>' + "".join(more) if more else ""
     nav = _nav(f"{cid} · {project_name}", sections, explore + member_nav(present), marks)
     ids_block = '<script type="application/json" id="ugc-ids">' + json.dumps(member_ids, separators=(",", ":")).replace("</", "<\\/") + "</script>"
     return _page(f"{cid} cohort summary", nav, f"<h1>{_esc(cid)} cohort summary</h1>" + "".join(parts), before_script=ids_block)

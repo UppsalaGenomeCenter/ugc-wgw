@@ -5,6 +5,37 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.4.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. Driver only: no workflow changes, nothing computes, no digest is
+built again.
+
+**The run report has the layout of the summary pages and begins with
+what needs attention.** Nothing has to be done: `ugc-wgw report` as
+before, or `ugc-wgw summary --run-report` to have it beside the pages
+with links both ways. A project in the middle of its runs can use this
+version's driver by its path for the pages and stay on its own version
+(guide chapter 10).
+
+<details>
+<summary>Details</summary>
+
+- **Needs attention**: who failed and was not run again with success;
+  task tries that failed and were run again inside their run; tasks
+  killed for time or memory and run again with more; runs settled
+  after their driver was lost; what got through at a later attempt;
+  tasks that wait an hour or more in the queue; interrupted sessions;
+  runs under way. Each row says what it means and what to do.
+- The side list of sections with a mark where a section holds a
+  failure or a warning; provenance moved to the end.
+- `summary --run-report` writes `run-report.html` into the folder of
+  the pages; the cohort page links to it, and a run report lists the
+  cohort pages that lie beside it.
+
+</details>
+
 ## 1.3.3
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

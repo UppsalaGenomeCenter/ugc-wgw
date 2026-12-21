@@ -67,8 +67,67 @@ class RunReportTest(unittest.TestCase):
             page = out.read_text()
         self.assertIn(f"<title>{cfg.project_dir.name} run report</title>", page)
         self.assertIn(page_style.HEAD_JS, page.split("</head>")[0])
-        self.assertIn('class="theme-switch top"', page)
+        self.assertIn('class="theme-switch"', page)
         self.assertNotIn("color-mix", page)
+        # the summary pages' layout: a side list of the sections, "Needs attention" first, provenance last
+        self.assertIn('<nav class="side"><div class="brand"><b>run report</b>', page)
+        ids = re.findall(r'<section id="(sec-[a-z]+)"', page)
+        self.assertEqual((ids[0], ids[1], ids[-1], len(ids)), ("sec-attention", "sec-overview", "sec-provenance", 15))
+        self.assertEqual(re.findall(r'<a href="#(sec-[a-z]+)"', page.split("</nav>")[0]), ids)
+        self.assertIn("<p>No runs yet.</p>", page)
+        self.assertNotIn("cohort pages", page)
+        self.assertEqual(subprocess.run(["python3", "-c", "import html.parser,sys; html.parser.HTMLParser().feed(sys.stdin.read())"],
+                                        input=page, text=True).returncode, 0)
+
+    def test_needs_attention_and_the_links_to_the_cohort_pages(self):
+        """What an operator looks at first: who failed and was not run again with success, task tries that failed
+        and were run again inside their run, runs that got through at a later attempt. And the report beside the
+        summary pages links to the cohort page, which links back."""
+        tmp = Path(tempfile.mkdtemp())
+        cfg = make_project(tmp)
+        proj = str(cfg.project_dir)
+        from .helpers import write_ids, write_tsv
+        for args in (["samples", "add", str(write_tsv(tmp, [{"sample_id": s, "sex": "FEMALE", "hifi_reads": f"{s.lower()}.bam"} for s in ("S1", "S2", "S3")]))],
+                     ["cohort", "freeze", "C1", "--samples", str(write_ids(tmp, ["S1", "S2", "S3"]))]):
+            self.assertEqual(run_cli(["--project", proj] + args)[0], 0)
+        env = {"UGC_WGW_FAKE_TASK_LOG": "1", "UGC_WGW_FAKE_INFERRED_SEX": "S1=FEMALE,S2=FEMALE,S3=FEMALE"}
+        code, _o, _e = run_cli(["--project", proj, "submit", "--mode", "standalone", "--cohort", "C1", "--stage", "singleton"], env={**env, "UGC_WGW_FAKE_FAIL": "S2,S3"})
+        self.assertEqual(code, 1)
+        code, _o, err = run_cli(["--project", proj, "retry", "--mode", "standalone", "--cohort", "C1", "--stage", "singleton"], env={**env, "UGC_WGW_FAKE_FAIL": "S3"})
+        # one task try of S1's run failed and was run again by the engine
+        log = next((cfg.results_dir / "samples" / "S1").glob("*/singleton/attempt-1/workflow.log.json"))
+        lines = log.read_text().splitlines()
+        setup = next(i for i, l in enumerate(lines) if '"task setup"' in l)
+        first = json.loads(lines[setup])
+        lines.insert(setup + 1, json.dumps({"level": "NOTICE", "message": "failed task will be retried", "source": first["source"],
+                                            "timestamp": first["timestamp"] + 0.5}))
+        log.write_text("\n".join(lines) + "\n")
+        pages_dir = tmp / "pages"
+        code, _o, err = run_cli(["--project", proj, "summary", "--cohort", "C1", "--out-dir", str(pages_dir), "--run-report"], env=env)
+        self.assertEqual(code, 0, err)
+        page = (pages_dir / "run-report.html").read_text()
+        attention = page.split('<section id="sec-attention"')[1].split("</section>")[0]
+        for needle in ("failed and not run again with success", ">1</td>", "1 singleton (", "task tries that failed and were run again inside their run",
+                       "1 of ", "whose stage failed and succeeded at a later attempt", '<a href="#sec-failures">Failures</a>',
+                       '<span class="status status-fail">fail</span>', '<span class="status status-warn">warn</span>', "ugc-wgw status --failed"):
+            self.assertIn(needle, attention, needle)
+        nav = page.split("</nav>")[0]
+        for needle in ('<a href="#sec-attention" data-status="fail"', '<a href="#sec-failures" data-status="fail"', '<a href="#sec-tasks" data-status="warn"',
+                       "<div class='sub'>cohort pages</div><a href=\"C1.summary.html\">C1</a>"):
+            self.assertIn(needle, nav, needle)
+        self.assertIn(">tries run again</th>", page)
+        cohort = (pages_dir / "C1.summary.html").read_text()
+        self.assertIn('<a href="run-report.html" title="how the runs went: failures, tasks run again, usage, timeline">Run report</a>', cohort.split("</nav>")[0])
+        # a report written elsewhere has no cohort page beside it; a summary without the report does not link to one
+        code, _o, err = run_cli(["--project", proj, "report", "--out", str(tmp / "elsewhere" / "r.html")], env=env)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("cohort pages", (tmp / "elsewhere" / "r.html").read_text())
+        code, _o, err = run_cli(["--project", proj, "summary", "--cohort", "C1", "--out-dir", str(tmp / "pages2")], env=env)
+        self.assertNotIn("run-report.html", (tmp / "pages2" / "C1.summary.html").read_text())
+        self.assertFalse((tmp / "pages2" / "run-report.html").exists())
+        # and the report made into the folder of pages that are already there finds them
+        code, _o, err = run_cli(["--project", proj, "report", "--out", str(tmp / "pages2" / "run-report.html")], env=env)
+        self.assertIn('<a href="C1.summary.html">C1</a>', (tmp / "pages2" / "run-report.html").read_text())
 
 
 class SectionTest(unittest.TestCase):

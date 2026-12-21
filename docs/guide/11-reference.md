@@ -157,7 +157,7 @@ instead.
 | `--sizes` | off | Measure each run's `out/` and whole directory (walks the results tree). |
 | `--price KEY=VALUE` | config.json `prices` | Unit price for the cost figures; repeatable. Keys `cpu_hour`, `gpu_hour`, `mem_gb_hour`, `storage_gb_month`, `currency`. |
 | `--basis allocated\|requested` | `allocated` | Core-hours charged: the CPUs SLURM allocated, or the CPUs the task requested. |
-| `--out FILE` | `<results>/reports/ugc-wgw-report-<stamp>.html` | Output file; the path is printed. |
+| `--out FILE` | `<results>/reports/ugc-wgw-report-<stamp>.html` | Output file; the path is printed. Cohort summary pages in the same folder are linked from its side list. |
 
 ### `ugc-wgw usage`
 
@@ -188,6 +188,7 @@ the workflow log.
 | `--out-dir DIR` | `<results>/reports/summary` | Where `<id>.summary.html` and `<id>.summary.json` go. |
 | `--force` | off | Rebuild the per-sample digests even when their runs are unchanged. |
 | `--threshold KEY=VALUE` | config or defaults | QC threshold override; repeatable. Keys: `depth_mean_min`, `mapped_read_percent_min`, `read_quality_median_min`; `sex_unknown_fails` (1: a sample no source could sex fails `sex_not_inferred`; 0: it warns); assembly: `asm_flagger_err_pct_max` (10), `asm_hap_length_min` (2.5e9), `asm_hap_length_max` (3.5e9), `asm_reliable_fraction_min` (0.5), `asm_het_loss_max` (0.2), `asm_switch_error_max` (0.05), `asm_genotype_concordance_min` (0.90; a sample swap scores 0.5–0.7); pangenome: `pg_member_call_rate_min` (0: no floor; lists members on the cohort page, no sample flag); `cohort_graph_gt`: `graph_gt_missing_excess_max` (0.05; lists members on the cohort page, no sample flag); placeholders until the per-sample pilot sets them; mitochondria: `mito_unexplained_max` (0.02, mitorsaw's own passing criterion); identity (`cohort_qc`, somalier relatedness): `duplicate_relatedness_min` (0.9), `pedigree_relatedness_min` (0.35), `pedigree_relatedness_max` (0.65), `related_relatedness_max` (0.2), `related_hub_min`, `related_hub_relatedness_min` (0.1: from which relatedness a hub's partners are counted) (10: a member with that many undeclared relatives fails `related_hub`), `het_ratio_mad_max` (3); methylation (`cohort_methyl`): `methyl_events_mad_max` (3), `cell_composition_mad_max` (4), `cell_composition_distance_min` (0.25); tandem repeats (`cohort_tr`): `tr_outlier_count_mad_max` (3). |
+| `--run-report` | off | Also write the run report as `run-report.html` into the output directory; the cohort page links to it and it links back (chapter 07). |
 | `--pass-list FILE` | none | Also write the IDs that pass `--pass-on`, in sample-sheet order: the input of `cohort freeze` (chapter 06). |
 | `--pass-on assembly\|identity\|all` | `assembly` | What the pass list gates on: `assembly` = no `fail` among the `asm_*` flags (a pangenome cohort); `identity` = no identity failure in the cohort's `cohort_qc` run (`duplicate`, `pedigree_mismatch`, `sex_not_inferred`) and no undeclared relative or duplicate earlier in the sheet (of each pair at or above `related_relatedness_max` without a pedigree link the later member is dropped, each exclusion printed with its partner; a declared pair stays); needs `--cohort` and exits 1 without a `cohort_qc` run; `all` = both. |
 | `--jobs N` | `1` | Build digests in N processes. |

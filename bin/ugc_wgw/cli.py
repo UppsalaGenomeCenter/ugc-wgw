@@ -211,6 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--threshold", action="append", default=[], metavar="KEY=VALUE",
                    help="QC threshold override (keys: " + ", ".join(sorted(summary.DEFAULT_THRESHOLDS)) + "); repeatable")
     s.add_argument("--jobs", type=int, default=1, metavar="N", help="build per-sample digests in N processes")
+    s.add_argument("--run-report", action="store_true",
+                   help="also write the run report (run-report.html) into the output directory, linked from the cohort page and back")
     s.add_argument("--pass-list", metavar="FILE", help="also write the IDs that pass --pass-on, in sample-sheet order "
                                                        "(the input of `cohort freeze`)")
     s.add_argument("--pass-on", default="assembly", choices=summary.PASS_ON,
@@ -673,10 +675,11 @@ def cmd_report(a: argparse.Namespace) -> int:
             reconcile(cfg, db, events, code, {})
         if a.cohort and db.get_cohort(a.cohort) is None:
             raise UgcError(f"unknown cohort {a.cohort}")
-        text = report.build(cfg, db, code, ugc_wgw_version=None if a.any_version else version, mode=a.mode,
-                            cohort=a.cohort, sizes=a.sizes, prices=usage.parse_prices(cfg, a.price), basis=a.basis)
         out = Path(a.out) if a.out else cfg.results_dir / "reports" / f"ugc-wgw-report-{utc_stamp()}.html"
         out.parent.mkdir(parents=True, exist_ok=True)
+        text = report.build(cfg, db, code, ugc_wgw_version=None if a.any_version else version, mode=a.mode,
+                            cohort=a.cohort, sizes=a.sizes, prices=usage.parse_prices(cfg, a.price), basis=a.basis,
+                            cohort_links=report.cohort_pages_beside(db, out.parent))   # the cohort pages in the same folder
         out.write_text(text)
         diag(f"wrote {out}")
         print(out)
@@ -696,7 +699,8 @@ def cmd_summary(a: argparse.Namespace) -> int:
         out_dir = Path(a.out_dir) if a.out_dir else cfg.results_dir / "reports" / "summary"
         written = summary.run(cfg, db, code, sample_ids=sel.samples, cohort_id=a.cohort, mode=a.mode,
                               version=None if a.any_version else version, out_dir=out_dir, force=a.force,
-                              thresholds=thr, jobs=max(1, a.jobs), pass_list=Path(a.pass_list) if a.pass_list else None, pass_on=a.pass_on)
+                              thresholds=thr, jobs=max(1, a.jobs), pass_list=Path(a.pass_list) if a.pass_list else None, pass_on=a.pass_on,
+                              run_report=a.run_report)
         for p in written:
             print(p)
         if not written:

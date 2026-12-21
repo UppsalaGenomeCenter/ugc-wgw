@@ -110,7 +110,7 @@ details>summary{cursor:pointer;padding:4px 0;font-weight:600;color:var(--accent)
 svg text{fill:var(--muted)}svg line{stroke:var(--grid)}
 svg.chart{max-width:100%;height:auto;font-family:var(--font)}
 .theme-switch{display:flex;gap:2px;padding:2px;margin:0 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
-.theme-switch.top{float:right;width:216px;margin:0 0 8px 16px}
+
 .theme-switch button{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 0;font:inherit;font-size:11.5px;line-height:1;color:var(--muted);background:transparent;border:0;border-radius:6px;cursor:pointer}
 .theme-switch button svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6}
 .theme-switch button:hover{color:var(--fg)}

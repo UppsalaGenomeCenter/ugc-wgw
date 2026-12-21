@@ -2233,6 +2233,9 @@ def _input_yields(db: DB, sid: str, digest: dict[str, object]) -> None:
         seq["inputs"] = sp.input_yields(rec.hifi_reads, rec.input_info)
 
 
+RUN_REPORT_NAME = "run-report.html"   # the run report when it is written beside the summary pages (summary --run-report)
+
+
 @dataclass
 class Collected:
     """The digests of the requested samples, fresh: reused from disk or rebuilt, QC re-evaluated, written back."""
@@ -2302,8 +2305,10 @@ def collect_digests(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str
 
 def run(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str] | None, cohort_id: str | None, mode: str,
         version: str | None, out_dir: Path, force: bool = False, thresholds: dict[str, float] | None = None,
-        jobs: int = 1, pass_list: Path | None = None, pass_on: str = "assembly") -> list[Path]:
+        jobs: int = 1, pass_list: Path | None = None, pass_on: str = "assembly", run_report: bool = False) -> list[Path]:
     """Write the per-sample reports (and the cohort report when asked); returns the report paths written. With
+    `run_report` the run report of the same runs goes into the folder as run-report.html; the cohort page links to
+    a run report that lies beside it, and the report to the cohort pages beside it. With
     pass_list, also the IDs that pass `pass_on`, in the sample sheet's order, one per line: `assembly` (an assembly
     without a QC fail), `identity` (no identity failure in the cohort's cohort_qc run and no undeclared relative or
     duplicate earlier in the sheet; a pair the sheet declares stays; needs --cohort), `all` (both)."""
@@ -2389,10 +2394,21 @@ def run(cfg: Config, db: DB, code: CodeInfo, *, sample_ids: list[str] | None, co
         from .summary_cohort import render_cohort, render_explorer  # noqa: PLC0415
         write_json(out_dir / f"{cohort.cohort_id}.summary.json", cdigest)
         cpath = out_dir / f"{cohort.cohort_id}.summary.html"
-        cpath.write_text(render_cohort(cdigest, tools, project_name=project_name, project_url=cfg.project_url or DEFAULT_PROJECT_URL))
+        beside = run_report or (out_dir / RUN_REPORT_NAME).is_file()
+        cpath.write_text(render_cohort(cdigest, tools, project_name=project_name, project_url=cfg.project_url or DEFAULT_PROJECT_URL,
+                                       run_report=RUN_REPORT_NAME if beside else ""))
         written.append(cpath)
         (out_dir / f"{cohort.cohort_id}.explore.html").write_text(render_explorer(cdigest, project_name=project_name))
         diag(f"{cohort.cohort_id}: wrote {cpath.name} ({len(cdigest.get('members', []))} members)")  # type: ignore[arg-type]
+    if run_report:
+        from . import report as run_report_mod  # noqa: PLC0415 - this module is imported by it lazily, and imports it for its tables
+        from . import usage as usage_mod  # noqa: PLC0415
+        rpath = out_dir / RUN_REPORT_NAME
+        rpath.write_text(run_report_mod.build(cfg, db, code, ugc_wgw_version=version, cohort=cohort.cohort_id if cohort else None,
+                                              prices=usage_mod.parse_prices(cfg, None),
+                                              cohort_links=run_report_mod.cohort_pages_beside(db, out_dir)))
+        written.append(rpath)
+        diag(f"wrote {rpath.name}")
     if pass_list is not None:
         sheet_order = {sid: i for i, sid in enumerate(db.list_sample_ids())}
         if pass_on == "assembly":

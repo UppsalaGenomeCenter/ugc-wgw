@@ -395,6 +395,8 @@ def progress_svg(events: list[dict[str, object]]) -> str:
 
 # ---- the page --------------------------------------------------------------------------
 
+QUEUE_WAIT_NOTE = 3600.0   # a task whose jobs wait this long in the queue at the median is named under "Needs attention"
+
 # the stylesheet, the script and the theme switch are shared with the summary pages
 CSS, JS = page_style.CSS, page_style.JS
 
@@ -475,7 +477,12 @@ def usage_section(summary: usage_mod.Summary, prices: Prices, basis: str, *, mod
 def render(cfg: Config, code: CodeInfo, reports: list[RunReport], *, ugc_wgw_version: str, mode: str | None,
            cohort: str | None, events: list[dict[str, object]], n_samples: int, n_cohorts: int,
            prices: Prices | None = None, basis: str = "allocated", sizes: bool = False,
-           usage_notes: list[str] | None = None) -> str:
+           usage_notes: list[str] | None = None, cohort_links: list[tuple[str, str]] | None = None) -> str:
+    """The run report as one page: the side list of its sections (the summary pages' layout), "Needs attention"
+    first, then how the runs went. `cohort_links`: (cohort id, address) of the cohort pages that lie beside the
+    report, for the side list."""
+    from . import summary as pages  # noqa: PLC0415 - summary imports this module for its tables
+
     prices = prices or Prices()
     runs = [r.run for r in reports]
     summary = usage_mod.aggregate([r.usage for r in reports if r.usage is not None])
@@ -585,9 +592,6 @@ def render(cfg: Config, code: CodeInfo, reports: list[RunReport], *, ugc_wgw_ver
                                                    "resources.learned")
                or e["level"] in ("warning", "error")]
 
-    def section(title: str, body: str) -> str:
-        return f"<h2>{_esc(title)}</h2>{body}"
-
     cards = [("samples", n_samples), ("cohorts", n_cohorts), ("runs", len(runs)), ("success", by_status["success"]),
              ("failed", by_status["failed"]), ("cancelled", by_status["cancelled"]),
              ("active", by_status["running"] + by_status["submitted"] + by_status["pending"]),
@@ -623,46 +627,151 @@ def render(cfg: Config, code: CodeInfo, reports: list[RunReport], *, ugc_wgw_ver
         prov_rows.append(["profile", f"{cfg.profile.get('name')} ({str(cfg.profile.get('sha256', ''))[:12]}) from {cfg.profile.get('path')}"])
     prov_rows.append(["containers", f"{len(code.containers)} image digests (see the manifests)"])
 
-    parts = [
-        f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
-        f"<title>{_esc(name)} run report</title>",
-        f"<style>{CSS}</style><script>{page_style.HEAD_JS}</script></head><body>",
-        page_style.THEME_SWITCH.replace('class="theme-switch"', 'class="theme-switch top"', 1), header, cards_html,
-        section("Provenance", _table(["what", "value"], prov_rows, cls="")),
-        section("Stages", _table(["stage", "runs", "subjects done", "success", "failed", "cancelled", "active",
-                                                          "re-attempts", "median", "mean", "max", "total", "tasks", "cached"], stage_rows)),
-        section("Resource usage", usage_section(summary, prices, basis, mode=mode, sizes=sizes)),
-        section("Timeline", '<div class="wrap">' + timeline_svg(reports) + "</div>"),
-        section("Concurrency", '<div class="wrap">' + concurrency_svg(reports) + "</div>"),
-        section("Progress over time", '<div class="wrap">' + progress_svg(events) + "</div>"),
-        section("Slowest tasks (median wall time, cache hits excluded)", '<div class="wrap">' + bars_svg(slowest[:20]) + "</div>"),
-        section("Tasks", _table(["task", "calls", "cached", "miniwdl retries", "failed", "median", "mean",
-                                                         "max", "total", "cpu requested→granted (n)", "policy (n)"], task_rows)),
-        section("Runs", big_table(["subject", "type", "stage", "mode", "attempt", "status", "kind", "started",
-                                   "duration", "exit", "tasks", "slurm jobs", "accounting", "out size", "manifest", "message"], run_rows,
-                                  what=f"{len(run_rows)} runs ({sum(1 for r in reports if r.run.status in ('failed', 'cancelled'))} failed or cancelled)")),
-        section("Failures", '<div class="wrap">' + (_table(["subject", "stage", "attempt", "status", "kind", "class", "node",
-                                                             "exit status", "evidence", "task dir", "not before"], fail_rows) if fail_rows else "<p>None.</p>") + "</div>"),
-        section("Resource adjustments",
-                _table(["task", "by", "change", "occurrences"], adjust_rows)
-                if adjust_rows else "<p>None: no request exceeded the site caps and no policy row matched.</p>"
-                if all_tasks else "<p>No task logs.</p>"),
-        (f"<p class='muted'>ignored runtime keys: {_esc(', '.join(f'{k} ({v})' for k, v in ignored.most_common()))}</p>" if ignored else ""),
-        section("Driver sessions", _table(["time", "event", "mode", "cohort", "max_inflight", "launched", "failures", "interrupted"], session_rows)
-                if session_rows else "<p>None.</p>"),
-        section("Notable events", "<details><summary>" + f"{len(notable)} events (reconciliations, cancellations, automatic retries, warnings, errors)" + "</summary>" +
-                _table(["time", "level", "event", "run", "detail"], [[e["ts"], e["level"], e["event"], e["run_id"] or "",
-                                                                     Raw(f"<code>{_esc(json.dumps(e['detail'], sort_keys=True))[:400]}</code>")] for e in notable]) + "</details>"),
-        f"<script>{JS}</script></body></html>",
-    ]
-    return "\n".join(parts)
+    # ---- needs attention: what an operator should look at, the worst first -------------------------------------
+    latest: dict[tuple[str, str, str], RunReport] = {}
+    for r in reports:
+        key = (r.run.subject_type, r.run.subject_id, r.run.stage)
+        if key not in latest or (r.run.started_at or "", r.run.attempt) >= (latest[key].run.started_at or "", latest[key].run.attempt):
+            latest[key] = r
+    still = [r for r in latest.values() if r.run.status in ("failed", "cancelled")]
+    recovered = len({key for key, last in latest.items() if last.run.status == "success"
+                     and any(r.run.status in ("failed", "cancelled") and (r.run.subject_type, r.run.subject_id, r.run.stage) == key for r in reports)})
+    retried = sorted(((name, sum(t.retries for t in ts), len(ts)) for name, ts in per_task.items()), key=lambda x: -x[1])
+    retried = [x for x in retried if x[1]]
+    escalated = Counter(t.name for t in all_tasks if t.escalation or t.in_run)
+    lost = sum(1 for e in events if e["event"] == "run.reconciled")
+    interrupted = sum(1 for e in events if e["event"] == "submit.stop" and (e.get("detail") or {}).get("interrupted"))
+    waits = sorted(((name, u.queue_median, u.queue_max, u.jobs) for name, u in summary.by_task.items()
+                    if u.queue_median is not None and u.queue_median >= QUEUE_WAIT_NOTE), key=lambda x: -x[1])
+    active = by_status["running"] + by_status["submitted"] + by_status["pending"]
+
+    def where(sec: str, text: str) -> Raw:
+        return Raw(f'<a href="#{sec}">{_esc(text)}</a>')
+
+    def some(items: list[str], n: int = 5) -> str:
+        return ", ".join(items[:n]) + (f" and {len(items) - n} more" if len(items) > n else "")
+
+    attention: list[tuple[str, list[object]]] = []
+    if still:
+        by = Counter((r.run.stage, r.run.error_kind or "unknown") for r in still)
+        attention.append(("fail", ["failed and not run again with success", len(still),
+                                   some([f"{n} {stage} ({kind})" for (stage, kind), n in by.most_common()]),
+                                   Raw("<code>ugc-wgw status --failed</code> names each with its message; <code>retry --stage &lt;stage&gt;</code> "
+                                       "when the cause is outside the data (guide chapter 09)."), where("sec-failures", "Failures")]))
+    if retried:
+        tries = sum(n for _, n, _ in retried)
+        attention.append(("warn", ["task tries that failed and were run again inside their run", tries,
+                                   some([f"{n} of {calls} {name}" for name, n, calls in retried]),
+                                   "The runs went on, so nothing is missing. A few percent of one task's tries, or many tasks at once, points at "
+                                   "the cluster (a node, the file system, the scheduler when many runs start together): read one task's "
+                                   "stderr.txt and slurm-*.out in its call directory.", where("sec-tasks", "Tasks")]))
+    if escalated:
+        attention.append(("warn", ["tasks killed for time or memory and run again with more", sum(escalated.values()),
+                                   some([f"{n} {name}" for name, n in escalated.most_common()]),
+                                   Raw("<code>ugc-wgw resources --learned</code> lists what the project asks for now; make a row permanent in the "
+                                       "policy file when it holds for the cohort (guide chapter 12)."), where("sec-adjust", "Resource adjustments")]))
+    if lost:
+        attention.append(("warn", ["runs settled after their driver was lost", lost, "",
+                                   "The driver stopped while they ran (a closed session, a reboot); the same submit line again carries on.",
+                                   where("sec-events", "Notable events")]))
+    if recovered:
+        attention.append(("info", ["samples or cohorts whose stage failed and succeeded at a later attempt", recovered, "",
+                                   "Retried by the driver or by hand; their cost is in the usage.", where("sec-runs", "Runs")]))
+    if waits:
+        attention.append(("info", ["tasks that wait long in the queue", len(waits),
+                                   some([f"{name} (median {_dur(med)}, longest {_dur(mx)})" for name, med, mx, _ in waits], 3),
+                                   "The queue, not the task, sets the pace of their stage: fewer or other resources a job, or another partition "
+                                   "in the policy file, where the site allows.", where("sec-usage", "Resource usage")]))
+    if interrupted:
+        attention.append(("info", ["driver sessions that were interrupted", interrupted, "",
+                                   "Stopped by a signal (Ctrl-C, a closed session); runs under way were ended and are run again by the next submit.",
+                                   where("sec-sessions", "Driver sessions")]))
+    if active:
+        attention.append(("info", ["runs under way when this report was made", active, "", "The report is of a project in progress.",
+                                   where("sec-runs", "Runs")]))
+    if attention:
+        attention_html = (_table(["", "what", "how many", "which", "what it means and what to do", "see"],
+                                 [[Raw(f'<span class="status status-{_esc(sev)}">{_esc(sev)}</span>')] + row for sev, row in attention],
+                                 cls="", row_status=[sev if sev in ("fail", "warn") else "" for sev, _ in attention])
+                          + "<p class='small muted'>The worst first. A count is over the runs of this report "
+                            f"({_esc(scope)}).</p>")
+    elif runs:
+        attention_html = f"<p>Nothing: {len(runs)} runs, every one succeeded at its first attempt, no task was run twice.</p>"
+    else:
+        attention_html = "<p>No runs yet.</p>"
+
+    # ---- the page: the summary pages' layout ---------------------------------------------------------------------
+    sections: list[tuple[str, str]] = []
+    parts: list[str] = []
+
+    def add(sec_id: str, title: str, body: str, *, wide: bool = False, flags: list[tuple[str, str]] | None = None) -> None:
+        sections.append((sec_id, title))
+        parts.append(pages._sec(sec_id, title, body, wide=wide, flags=flags))
+
+    n_fail_att = sum(1 for sev, _ in attention if sev == "fail")
+    n_warn_att = sum(1 for sev, _ in attention if sev == "warn")
+    add("sec-attention", "Needs attention", attention_html, wide=bool(attention), flags=pages.status_notes(n_fail_att, n_warn_att))
+    add("sec-overview", "Overview", cards_html)
+    add("sec-stages", "Stages", _table(["stage", "runs", "subjects done", "success", "failed", "cancelled", "active",
+                                        "re-attempts", "median", "mean", "max", "total", "tasks", "cached"], stage_rows), wide=True)
+    add("sec-usage", "Resource usage", usage_section(summary, prices, basis, mode=mode, sizes=sizes), wide=True)
+    add("sec-timeline", "Timeline", '<div class="wrap">' + timeline_svg(reports) + "</div>", wide=True)
+    add("sec-concurrency", "Concurrency", '<div class="wrap">' + concurrency_svg(reports) + "</div>", wide=True)
+    add("sec-progress", "Progress over time", '<div class="wrap">' + progress_svg(events) + "</div>", wide=True)
+    add("sec-slowest", "Slowest tasks", "<p class='small muted'>Median wall time, cache hits excluded.</p>"
+        '<div class="wrap">' + bars_svg(slowest[:20]) + "</div>", wide=True)
+    add("sec-tasks", "Tasks", _table(["task", "calls", "cached", "tries run again", "failed", "median", "mean",
+                                      "max", "total", "cpu requested→granted (n)", "policy (n)"], task_rows), wide=True,
+        flags=[("warn", f"{sum(n for _, n, _ in retried)} tries run again")] if retried else None)
+    add("sec-runs", "Runs", big_table(["subject", "type", "stage", "mode", "attempt", "status", "kind", "started",
+                                       "duration", "exit", "tasks", "slurm jobs", "accounting", "out size", "manifest", "message"], run_rows,
+                                      what=f"{len(run_rows)} runs ({sum(1 for r in reports if r.run.status in ('failed', 'cancelled'))} failed or cancelled)"),
+        wide=True)
+    add("sec-failures", "Failures", '<div class="wrap">' + (_table(["subject", "stage", "attempt", "status", "kind", "class", "node",
+                                                                 "exit status", "evidence", "task dir", "not before"], fail_rows)
+                                                         if fail_rows else "<p>None.</p>") + "</div>", wide=bool(fail_rows),
+        flags=pages.status_notes(len(still), 0) + ([("note", f"{recovered} got through later")] if recovered else []))
+    add("sec-adjust", "Resource adjustments",
+        (_table(["task", "by", "change", "occurrences"], adjust_rows)
+         if adjust_rows else "<p>None: no request exceeded the site caps and no policy row matched.</p>"
+         if all_tasks else "<p>No task logs.</p>")
+        + (f"<p class='muted'>ignored runtime keys: {_esc(', '.join(f'{k} ({v})' for k, v in ignored.most_common()))}</p>" if ignored else ""),
+        flags=[("warn", f"{sum(escalated.values())} escalated")] if escalated else None)
+    add("sec-sessions", "Driver sessions", _table(["time", "event", "mode", "cohort", "max_inflight", "launched", "failures", "interrupted"], session_rows)
+        if session_rows else "<p>None.</p>", wide=bool(session_rows))
+    add("sec-events", "Notable events", "<details><summary>" + f"{len(notable)} events (reconciliations, cancellations, automatic retries, warnings, errors)" + "</summary>"
+        + _table(["time", "level", "event", "run", "detail"], [[e["ts"], e["level"], e["event"], e["run_id"] or "",
+                                                               Raw(f"<code>{_esc(json.dumps(e['detail'], sort_keys=True))[:400]}</code>")] for e in notable])
+        + "</details>", wide=True)
+    add("sec-provenance", "Provenance", _table(["what", "value"], prov_rows, cls=""))
+
+    marks: dict[str, tuple[str, int, str]] = {}
+    if still:
+        marks["sec-failures"] = ("fail", len(still), "failed and not run again with success")
+    if retried:
+        marks["sec-tasks"] = ("warn", sum(n for _, n, _ in retried), "task tries that failed and were run again")
+    if escalated:
+        marks["sec-adjust"] = ("warn", sum(escalated.values()), "tasks run again with more time or memory")
+    if n_fail_att or n_warn_att:
+        marks["sec-attention"] = ("fail" if n_fail_att else "warn", n_fail_att + n_warn_att, "what to look at first")
+    extra = ("<div class='sub'>cohort pages</div>" + "".join(f'<a href="{_esc(href)}">{_esc(label)}</a>' for label, href in cohort_links)
+             if cohort_links else "")
+    nav = pages._nav(f"run report · {name}", sections, extra, marks)
+    return pages._page(f"{name} run report", nav, header + "".join(parts))
+
+
+def cohort_pages_beside(db: DB, directory: Path) -> list[tuple[str, str]]:
+    """(cohort id, file name) of the cohort summary pages that lie in `directory`: what a run report written there
+    links to."""
+    return [(c.cohort_id, f"{c.cohort_id}.summary.html") for c in db.list_cohorts() if (Path(directory) / f"{c.cohort_id}.summary.html").is_file()]
 
 
 def build(cfg: Config, db: DB, code: CodeInfo, *, ugc_wgw_version: str | None, mode: str | None = None,
-          cohort: str | None = None, sizes: bool = False, prices: Prices | None = None, basis: str = "allocated") -> str:
+          cohort: str | None = None, sizes: bool = False, prices: Prices | None = None, basis: str = "allocated",
+          cohort_links: list[tuple[str, str]] | None = None) -> str:
     inv, gpu, notes = usage_mod.inventory(cfg)
     reports = collect(cfg, db, mode=mode, cohort=cohort, ugc_wgw_version=ugc_wgw_version, sizes=sizes, inv=inv, gpu=gpu)
     events = db.all_events()
     return render(cfg, code, reports, ugc_wgw_version=ugc_wgw_version or "", mode=mode, cohort=cohort, events=events,
                   n_samples=len(db.list_sample_ids()), n_cohorts=len(db.list_cohorts()), prices=prices, basis=basis,
-                  sizes=sizes, usage_notes=notes)
+                  sizes=sizes, usage_notes=notes, cohort_links=cohort_links)

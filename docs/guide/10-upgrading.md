@@ -553,6 +553,15 @@ project recorded about each read file at registration.
   13); the flags are evaluated at every `summary`, so nothing is built
   again for it.
 
+## 1.4.0: the run report in the pages' layout
+
+Driver only: no workflow changes, nothing computes, no digest is built
+again. The run report has the side list and the marks of the summary
+pages and begins with "Needs attention" (chapter 07, "Run report").
+`summary --run-report` writes it beside the pages, linked both ways.
+A project in the middle of its runs uses the 1.4.0 driver by its path
+for `summary`, as since 1.3.0, and stays on its version.
+
 ## When to re-initialise instead
 
 - The new bundle changes `config.json`'s schema (the driver refuses to load

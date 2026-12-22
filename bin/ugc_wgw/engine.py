@@ -4,6 +4,7 @@ from __future__ import annotations
 import configparser
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,6 +88,29 @@ def task_hook(cfg_path: Path) -> list[str]:
     return [str(v) for v in value] if isinstance(value, list) else []
 
 
+CLAIMS_FROM = (0, 3, 2)   # the ugc-wdl release from which a call cache key can be claimed ([call_cache] claim)
+
+
+def ugc_wdl_version(line: str) -> tuple[int, ...]:
+    """(0, 3, 2) from `ugc-wdl 0.3.2 (ced6eb1)`; () when the line is not ugc-wdl's."""
+    m = re.match(r"^ugc-wdl v?(\d+)\.(\d+)\.(\d+)", line.strip())
+    return tuple(int(x) for x in m.groups()) if m else ()
+
+
+def claims(cfg: Config, engine_info: dict[str, str]) -> bool:
+    """Whether the engine itself sees to it that runs started together compute a call they share once: ugc-wdl from
+    CLAIMS_FROM with `[call_cache] claim`, `put` and `get` on in its configuration. The driver's "one sample first"
+    (submit._may_start) is then not needed, and not applied."""
+    if cfg.engine != "ugc-wdl" or ugc_wdl_version(engine_info.get("miniwdl", "")) < CLAIMS_FROM:
+        return False
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cp.read(cfg.miniwdl_cfg)
+        return all(cp.getboolean("call_cache", key, fallback=False) for key in ("claim", "put", "get"))
+    except (configparser.Error, ValueError, OSError):
+        return False
+
+
 def probe(cfg: Config) -> dict[str, str]:
     """The versions of what runs the workflows, for the run manifest. The keys are miniwdl's whatever the engine:
     `miniwdl` holds the executable's own version line (ugc-wdl answers `ugc-wdl <version> (<commit>)`), and
@@ -100,6 +124,7 @@ def probe(cfg: Config) -> dict[str, str]:
         if any(Path(part).name == HOOK_NAME for part in hook):
             info["ugc_wgw_miniwdl"] = "task hook"
         info["apptainer"] = _run(["apptainer", "--version"])
+        info["claims"] = "on" if claims(cfg, info) else "off"
         return info
     python = engine_python(cfg)
     if python.exists():

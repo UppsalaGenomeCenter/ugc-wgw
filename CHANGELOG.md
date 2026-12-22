@@ -5,6 +5,36 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.7.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. No workflow change. The bundle ships ugc-wdl 0.3.2.
+
+**The optional second engine, ugc-wdl, now does inside a run what the
+miniwdl plugin does, and keeps runs that start together from computing
+a step they share twice.** Nothing has to be done by a project on
+miniwdl, the default. A project on ugc-wdl gets both with the install:
+its `ugc-wdl.cfg` is rendered with them on (guide chapter 04, "The
+second engine").
+
+<details>
+<summary>Details</summary>
+
+- A try killed for wall time or memory is tried again inside its run
+  with more, by the project's factor and up to its maximum; one that
+  cannot be raised, or that `sbatch` refused, is not submitted again.
+  ugc-wdl asks `bin/ugc-wgw-task-hook` before each retry
+  (`[task_runtime] hook_retries`), and the hook applies the plugin's
+  own rules and writes the same log lines.
+- With `[call_cache] claim`, a run claims a step's cache key before
+  computing it and the others wait for the result. The driver's "one
+  sample goes first" is then not applied: all runs start together.
+- ugc-wdl 0.3.2 is pinned by the checksum of its release archive
+  (`bundle/ugc-wdl.lock`).
+
+</details>
+
 ## 1.6.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

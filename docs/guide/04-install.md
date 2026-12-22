@@ -382,8 +382,8 @@ What differs, all of it in `<prefix>/versions/<v>/ugc-wdl.cfg`:
 | `[scheduler] container_backend` | `ugc_slurm_singularity` | `slurm_singularity` |
 | node-local scratch | `[ugc_wgw] scratch_env`, by our plugin | `[slurm] scratch_env`, built in |
 | the resource policy (chapter 12) | the `ugc_wgw_resources` plugin | `[task_runtime] hook`: `bin/ugc-wgw-task-hook`, the same rules and the same log lines |
-| a try killed for memory | tried again in the run with more (the plugin) | tried again in the run with more (`memory_retry_multiplier = 2.0`) |
-| a try killed for wall time | tried again in the run with more (the plugin) | not tried again in the run; the driver gives the next attempt of the run more, as it does for both engines |
+| a try killed for wall time or memory | tried again in the run with more (the plugin) | the same rules, applied by the hook before each retry (`hook_retries = true`; ugc-wdl from 0.3.2) |
+| runs that start together and share a step | one run goes first (chapter 06, "One sample goes first") | the engine sees to it: a run claims a call before computing it and the others wait for the result (`[call_cache] claim = true`; from 0.3.2), so no run is held back by the driver |
 | outputs across file systems | symlinked (our plugin) | symlinked (built in) |
 | a failed job's end state | found in `slurm-<id>.out` | in the error document (`slurm_state`), which the driver reads first |
 

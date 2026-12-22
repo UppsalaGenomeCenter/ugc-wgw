@@ -164,6 +164,7 @@ class Submitter:
                  retry_failed: bool = False, max_attempts: int | None = None, grace: float = GRACE_SECONDS,
                  lock: Lock | None = None):
         self.cfg, self.db, self.events, self.code, self.engine_info = cfg, db, events, code, engine_info
+        self.engine_claims = engine.claims(cfg, engine_info)
         self.lock = lock
         self.ugc_wgw_version, self.sel = ugc_wgw_version, sel
         self.max_inflight, self.poll, self.grace = max(1, max_inflight), max(0.05, poll), grace
@@ -272,7 +273,8 @@ class Submitter:
         """False while a run of the candidate's stage is still on the steps every sample shares: the candidate waits
         for them to be in the call cache. The first run of such a stage in a session starts at once."""
         calls = stage_spec(cand.stage).shared_calls
-        if not calls or not self.cfg.one_first or cand.stage in self.shared_ready:
+        # an engine that claims the shared calls itself needs no run to go first (ugc-wdl with [call_cache] claim)
+        if not calls or not self.cfg.one_first or self.engine_claims or cand.stage in self.shared_ready:
             return True
         ahead = [c.run for c in self.children.values() if c.run.stage == cand.stage]
         if not ahead:

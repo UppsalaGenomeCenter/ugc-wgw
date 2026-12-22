@@ -553,6 +553,19 @@ project recorded about each read file at registration.
   13); the flags are evaluated at every `summary`, so nothing is built
   again for it.
 
+## 1.7.0: the second engine catches up with the plugin
+
+Driver, installer and bundle only; no workflow change, and nothing
+changes for a project on miniwdl. The bundle ships ugc-wdl 0.3.2, and
+the installer renders `ugc-wdl.cfg` with two things on (chapter 04,
+"The second engine"): a try killed for wall time or memory is tried
+again inside its run with more, as under miniwdl; and runs that start
+together compute a step they share once, so "one sample goes first"
+is not applied under ugc-wdl.
+
+A project that already runs on ugc-wdl with 1.6.0 gets both by moving
+to 1.7.0 (`upgrade --install <dir>`); its stages replay.
+
 ## 1.6.0: a second engine, as an option
 
 The bundle ships ugc-wdl beside miniwdl (chapter 04, "The second

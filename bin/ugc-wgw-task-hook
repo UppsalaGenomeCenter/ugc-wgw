@@ -16,8 +16,13 @@ the driver's escalations and learned minimums), so both engines apply one policy
 bin/ugc_wgw/wdllog.py reads. A policy file that cannot be read fails the task, with the file and line, as under
 miniwdl.
 
-Not here: the second try of a task killed for time or memory (the plugin's inrun.py). ugc-wdl runs its hook
-before the first try only; until it calls the hook on every try, a kill is escalated by the driver between runs.
+Before a retry (ugc-wdl's `[task_runtime] hook_retries`, from 0.3.2) the hook is asked again,
+with the number of the attempt and how the one before ended. The plugin's rules for a task killed inside a run
+apply then, from the plugin's own module (inrun.py): killed for wall time or memory and an escalation left, the
+request is multiplied ("ugc-wgw resource escalation applied" with in_run, which the driver learns from); killed
+and none left, or a request sbatch refused, the answer is "retry": false ("ugc-wgw resource kill not
+resubmitted"); any other failure, nothing changes. What the escalations of earlier tries came to is kept in the
+task's run directory (ugc-wgw-hook.json), since the hook is a new process each time.
 
 Requires: python3 >= 3.9 (stdlib only).
 """
@@ -31,7 +36,7 @@ from typing import Any, Dict, List, Optional
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "plugins" / "ugc_wgw_miniwdl"))
 
-from ugc_wgw_miniwdl import policy, resources  # noqa: E402
+from ugc_wgw_miniwdl import inrun, policy, resources  # noqa: E402
 
 # what ugc-wdl lets a hook set (its documentation, "What it answers")
 SETTABLE = ("cpu", "memory_reservation", "memory_limit", "maxRetries", "preemptible", "docker", "time_minutes",
@@ -71,13 +76,17 @@ class Log:
         self.log(20, message)
 
 
-class Task:
-    """The task as the plugin's functions see a miniwdl container: its runtime values, and the host's limits
-    (none with SLURM, as miniwdl-slurm reports none)."""
+STATE_FILE = "ugc-wgw-hook.json"   # in the task's run directory: the escalations made by earlier tries of this run
 
-    def __init__(self, runtime: object, limits: object) -> None:
+
+class Task:
+    """The task as the plugin's functions see a miniwdl container: its runtime values, the configuration, and the
+    host's limits (none with SLURM, as miniwdl-slurm reports none)."""
+
+    def __init__(self, runtime: object, limits: object, cfg: object = None) -> None:
         self.runtime_values: Dict[str, Any] = dict(runtime) if isinstance(runtime, dict) else {}
         self.limits = limits if isinstance(limits, dict) else {}
+        self.cfg = cfg
 
     def detect_resource_limits(self, _cfg: object, _logger: object) -> Optional[Dict[str, int]]:
         cpu, mem = self.limits.get("cpu"), self.limits.get("mem_bytes")
@@ -86,11 +95,89 @@ class Task:
         return {"cpu": cpu, "mem_bytes": mem}
 
 
+def read_steps(run_dir: str) -> Dict[str, int]:
+    try:
+        with open(Path(run_dir) / STATE_FILE) as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    steps = doc.get("steps") if isinstance(doc, dict) else None
+    return {str(k): int(v) for k, v in steps.items() if isinstance(v, int)} if isinstance(steps, dict) else {}
+
+
+def write_steps(run_dir: str, steps: Dict[str, int]) -> None:
+    try:
+        with open(Path(run_dir) / STATE_FILE, "w") as fh:
+            json.dump({"steps": steps}, fh, sort_keys=True)
+    except OSError:
+        pass   # a run directory that cannot be written to: the count starts again, the maximum still holds per call
+
+
+def why_it_ended(previous: Dict[str, Any], run_dir: str) -> Optional[tuple]:
+    """("time" | "memory", the evidence) when the attempt before was killed for a resource, ("request", the line)
+    when sbatch refused it, None for any other failure. The engine names the job's end state; the files are
+    looked at for what it cannot know (a clean exit on pinned memory, sbatch's own words)."""
+    state = str(previous.get("slurm_state") or "")
+    job = str(previous.get("slurm_job") or "")
+    if state in inrun.STATE_RESOURCE:
+        return inrun.STATE_RESOURCE[state], f"job {job} state {state}" if job else f"state {state}"
+    if previous.get("timed_out") is True:
+        return "time", "the engine's timed_out"
+    if previous.get("out_of_memory") is True:
+        return "memory", "the engine's out_of_memory"
+    status = previous.get("exit_status")
+    if isinstance(status, int) and status in inrun.MEMORY_EXIT:
+        return "memory", f"exit status {status}"
+    for key in ("stderr_file", "stdout_file"):
+        path = previous.get(key)
+        if isinstance(path, str):
+            for line in inrun._tail(path):
+                if inrun.PINNED_TEXT.search(line):
+                    return "memory", line.strip()[:200]
+    if not job and run_dir:
+        for name in ("slurm_singularity.log.txt", "slurm_local.log.txt"):
+            for line in inrun._tail(str(Path(run_dir) / name)):
+                if inrun.REFUSED_TEXT.search(line):
+                    return "request", line.strip()[:200]
+    return None
+
+
+def before_retry(doc: Dict[str, Any], cfg: Config, log: Log, task: Task) -> Optional[str]:
+    """The plugin's rules for a failed try (inrun.escalate): raises the request in `task`, or returns why there is
+    to be no retry; None for a retry as it is."""
+    previous = doc.get("previous")
+    if not isinstance(previous, dict):
+        return None
+    run_dir = str(doc.get("run_dir") or "")
+    hit = why_it_ended(previous, run_dir)
+    if hit is None:
+        return None
+    name = str(doc.get("task") or "")
+    factor, most = inrun.retry_settings(cfg)
+    state = inrun.State(name, factor, most, inrun.launched_steps(cfg, name, factor), read_steps(run_dir) if run_dir else {})
+    status = previous.get("exit_status")
+    exit_code = status if isinstance(status, int) else 1
+    resource, evidence = hit
+    if resource == "request":
+        inrun._stop(state, log, exit_code, "request", "refused", f"sbatch refused the request ({evidence[:160]})", evidence)   # type: ignore[arg-type]
+    elif inrun.escalate(task, log, state, exit_code, resource, evidence, str(previous.get("slurm_job") or "")):   # type: ignore[arg-type]
+        if run_dir:
+            write_steps(run_dir, state.steps)
+        return None
+    return state.stop[1] if state.stop else "no escalation is left"
+
+
 def answer(doc: Dict[str, Any]) -> Dict[str, object]:
     cfg, log = Config(doc.get("config")), Log()
-    task = Task(doc.get("runtime"), doc.get("limits"))
+    task = Task(doc.get("runtime"), doc.get("limits"), cfg)
     before = dict(task.runtime_values)
-    resources.apply_policy(cfg, log, str(doc.get("task") or ""), task)   # type: ignore[arg-type]
+    attempt = doc.get("attempt")
+    no_retry: Optional[str] = None
+    if isinstance(attempt, int) and attempt > 1:
+        # the rows and the driver's escalations are in the values already: only what follows a kill is decided here
+        no_retry = before_retry(doc, cfg, log, task)
+    else:
+        resources.apply_policy(cfg, log, str(doc.get("task") or ""), task)   # type: ignore[arg-type]
     after = task.runtime_values
     changed: Dict[str, object] = {}
     for key in SETTABLE:
@@ -99,6 +186,9 @@ def answer(doc: Dict[str, Any]) -> Dict[str, object]:
         elif key in before and key not in after:
             changed[key] = None          # taken away (an empty gpuType)
     out: Dict[str, object] = {}
+    if no_retry is not None:
+        out["retry"] = False
+        out["reason"] = no_retry
     if changed:
         out["runtime"] = changed
     if log.records:

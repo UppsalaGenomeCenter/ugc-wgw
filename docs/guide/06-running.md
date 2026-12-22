@@ -116,6 +116,12 @@ submit.one_first_passed stage=upstream subject=S1 reason=the shared steps are in
   runs began together under an earlier release keep their copies:
   chapter 10, "A stage run again after an upgrade".
 
+Under the second engine this is not applied: ugc-wdl (from 0.3.2, with
+`[call_cache] claim = true`, as the installer renders it) has each run
+claim such a step before computing it, and the others wait for its
+result, whichever run comes first. All runs then start together
+(chapter 04, "The second engine").
+
 ## Selecting work
 
 | Selector | Effect |

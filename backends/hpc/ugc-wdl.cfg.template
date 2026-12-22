@@ -33,6 +33,10 @@ delete_work = success
 put = true
 get = true
 dir = {{CALL_CACHE_DIR}}
+# Runs started together compute a call they share once: a run claims a call's key before computing it, and a run
+# that finds the claim waits for the result (ugc-wdl from 0.3.2; read and ignored before). With it the driver's
+# "one sample first" is not applied (docs/guide/06-running.md).
+claim = true
 
 [singularity]
 exe = ["apptainer"]
@@ -58,8 +62,12 @@ command_shell = /bin/bash
 # The project's resource policy: ugc-wdl runs this program for each task once its runtime section is evaluated
 # and capped (bin/ugc-wgw-task-hook: the rows of [ugc_wgw] resources, the GPU type, the driver's escalations).
 hook = {{TASK_HOOK}}
-# A try killed for memory is tried again, within maxRetries, with this many times the memory, up to memory_max.
-memory_retry_multiplier = 2.0
+# The hook is asked again before each retry (ugc-wdl from 0.3.2; read and ignored before): a try killed for wall
+# time or memory is tried again inside its run with more, by the project's own factor and maximum, and one that
+# cannot be raised, or that sbatch refused, is not submitted again. ugc-wdl's own multipliers stay at 1 so that
+# only one of the two raises a request.
+hook_retries = true
+memory_retry_multiplier = 1.0
 # Caps on what any task may ask for; a larger request is rounded down. 0 means no cap, so set the node shape
 # of the partition in site.cfg: TASK_CPU_MAX=48, TASK_MEMORY_MAX=375G (bytes below; binary units at render time).
 # Per-task exceptions and partitions are the policy file under [ugc-wgw].
@@ -84,7 +92,10 @@ resources = {{TASK_RESOURCES}}
 # the project's config.json gpu_type per run as MINIWDL__UGC_WGW__GPU_TYPE, which outranks this line.
 gpu_type =
 # Resource escalations and learned requests, set per run by the driver as MINIWDL__UGC_WGW__ESCALATIONS after a
-# task ran out of wall time or memory (docs/guide/06-running.md "Resource escalation"). Under ugc-wdl a try killed
-# for wall time is not tried again inside its run (its hook runs before the first try only): the driver escalates
-# it at the next attempt of the run.
+# task ran out of wall time or memory (docs/guide/06-running.md "Resource escalation").
 escalations =
+# What a try killed for wall time or memory is retried with inside a run: its limit times resource_retry_factor,
+# at most resource_retry_max times per task and resource, counting the escalations above. The driver passes the
+# project's values per run (MINIWDL__UGC_WGW__RESOURCE_RETRY_FACTOR, _MAX); these lines are for runs started by hand.
+resource_retry_factor = 2
+resource_retry_max = 2

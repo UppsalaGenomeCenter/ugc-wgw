@@ -81,6 +81,16 @@ class OneFirstTest(unittest.TestCase):
         db = DB(self.cfg.db_path)
         self.assertEqual({db.latest_run("sample", s, "singleton", VERSION).status for s in start}, {"success"})
 
+    def test_an_engine_that_claims_shared_calls_needs_no_run_to_go_first(self):
+        """ugc-wdl with [call_cache] claim sees to the shared step itself: all runs start together, none is held."""
+        from unittest import mock
+        with mock.patch("bin.ugc_wgw.engine.claims", return_value=True), mock.patch("ugc_wgw.engine.claims", return_value=True):
+            code, err = self.submit(UGC_WGW_FAKE_SHARED_AFTER="0.6", UGC_WGW_FAKE_SLEEP="0.8")
+        self.assertEqual(code, 0, err)
+        start, _end = self.times()
+        self.assertLess(max(start.values()) - min(start.values()), 0.5, start)
+        self.assertEqual([e["event"] for e in self.events() if e["event"].startswith("submit.one_first")], [])
+
     def test_a_run_that_replays_the_shared_step_holds_nobody_for_long(self):
         code, err = self.submit(UGC_WGW_FAKE_SLEEP="0.8")   # the step is logged as finished at once
         self.assertEqual(code, 0, err)

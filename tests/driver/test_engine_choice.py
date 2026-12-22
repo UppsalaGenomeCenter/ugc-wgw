@@ -97,6 +97,29 @@ class EngineChoiceTest(unittest.TestCase):
         self.assertEqual(engine.task_hook(self.tmp / "absent.cfg"), [])
 
 
+class ClaimsTest(unittest.TestCase):
+    """Whether the engine itself keeps runs started together from computing a shared call twice."""
+
+    def test_only_ugc_wdl_from_the_release_that_has_claims_with_them_switched_on(self):
+        tmp = Path(tempfile.mkdtemp())
+        v = with_ugc_wdl(fake_install(tmp, REPO_VERSION))
+        cfg = config.init_project(tmp / "proj", code=v / "code", miniwdl=v / "bin" / "ugc-wdl", cfg=v / "ugc-wdl.cfg",
+                                  ref_map=v / "references" / "ugc_wgw_ref_map.GRCh38_GIABv3.tsv", engine="ugc-wdl")
+        new, old = {"miniwdl": "ugc-wdl 0.3.2 (ced6eb1)"}, {"miniwdl": "ugc-wdl 0.3.1 (8d5172f)"}
+        self.assertEqual(engine.ugc_wdl_version(new["miniwdl"]), (0, 3, 2))
+        self.assertEqual(engine.ugc_wdl_version("miniwdl v1.15.0"), ())
+        self.assertFalse(engine.claims(cfg, new))                        # the configuration does not ask for them
+        (v / "ugc-wdl.cfg").write_text("[call_cache]\nput = true\nget = true\nclaim = true\n")
+        self.assertTrue(engine.claims(cfg, new))
+        self.assertFalse(engine.claims(cfg, old))                        # 0.3.1 reads the key and ignores it
+        self.assertFalse(engine.claims(cfg, {"miniwdl": "unknown"}))
+        (v / "ugc-wdl.cfg").write_text("[call_cache]\nput = true\nget = false\nclaim = true\n")
+        self.assertFalse(engine.claims(cfg, new))                        # nothing is looked up: nothing to wait for
+        (v / "ugc-wdl.cfg").write_text("[call_cache]\nput = true\nget = true\nclaim = true\n")
+        cfg.engine = "miniwdl"
+        self.assertFalse(engine.claims(cfg, new))
+
+
 class RunsUnderTheOtherEngineTest(unittest.TestCase):
     def test_a_project_on_ugc_wdl_runs_and_refuses_what_needs_miniwdls_library(self):
         """The same command line starts either engine (here the tests' stand-in under the other engine's name)."""

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import escalate
+from .engine import NO_POLICY
 from .config import Config
 from .util import UgcError, sha256_file
 
@@ -134,6 +135,11 @@ def read_engine_cfg(path: Path) -> EngineCfg:
         eng.scratch_env = _strip(cp.get("ugc_wgw", "scratch_env"))
     if cp.has_option("ugc_wgw", "scratch_mount"):
         eng.scratch_mount = _strip(cp.get("ugc_wgw", "scratch_mount")) or "/mnt/scratch"
+    # ugc-wdl has the node scratch built in and keeps the two settings under [slurm]
+    if not eng.scratch_env and cp.has_option("slurm", "scratch_env"):
+        eng.scratch_env = _strip(cp.get("slurm", "scratch_env"))
+        if cp.has_option("slurm", "scratch_mount"):
+            eng.scratch_mount = _strip(cp.get("slurm", "scratch_mount")) or "/mnt/scratch"
     if cp.has_option("slurm", "extra_args"):
         eng.extra_args = _strip(cp.get("slurm", "extra_args"))
     if cp.has_option("scheduler", "container_backend"):
@@ -322,8 +328,7 @@ def load(cfg: Config, *, engine_info: dict[str, str] | None = None) -> Resources
         warnings.append(f"policy rows set partitions but [slurm] extra_args carries a --partition ({eng.extra_args!r}); "
                         "sbatch keeps the last one, so those rows have no effect: move the partition to SLURM_PARTITION")
     if rules and engine_info is not None and engine_info.get("ugc_wgw_miniwdl", "unknown") == "unknown":
-        warnings.append("the engine venv has no ugc_wgw_resources task plugin: the policy rows will not apply "
-                        "(install a bundle that ships plugins/ugc_wgw_miniwdl)")
+        warnings.append(NO_POLICY[cfg.engine] + (" (install a bundle that ships plugins/ugc_wgw_miniwdl)" if cfg.engine == "miniwdl" else ""))
     if eng.backend in SLURM_BACKENDS and cfg.miniwdl_cfg.exists() \
             and not all(_env_emptied(eng.run_options, v) for v in BIND_ENV_VARS):
         warnings.append('[singularity] run_options lacks "--env", "APPTAINER_BIND=", "--env", "SINGULARITY_BIND=": Apptainer '

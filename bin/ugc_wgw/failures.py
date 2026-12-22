@@ -25,6 +25,9 @@ TRANSIENT_CLASSES = frozenset({"driver_lost", "Interrupted", "Terminated", "laun
 INPUT_CLASSES = frozenset({"InputError", "DownloadFailed"})
 COMMAND_CLASSES = frozenset({"CommandFailed", "OutputError"})
 RESOURCE_EXIT = frozenset({137, 253})  # 137 = killed by SIGKILL (cgroup OOM), 253 = sbatch --wait out-of-memory
+# the job's end state when the engine's error document names it (ugc-wdl: slurm_state): no search for evidence needed
+SLURM_RESOURCE = {"TIMEOUT": "time", "DEADLINE": "time", "OUT_OF_MEMORY": "memory"}
+SLURM_TRANSIENT = frozenset({"NODE_FAIL", "PREEMPTED", "BOOT_FAIL"})
 
 RESOURCE_TEXT = re.compile(r"oom_kill|OUT_OF_MEMORY|Out of memory|DUE TO TIME LIMIT|TIMEOUT|DUE TO MEMORY"
                            # a CUDA pinned-memory allocation that does not fit the job's memory fails cleanly (no OOM
@@ -110,6 +113,10 @@ def classify(result: RunResult, attempt_path: Path) -> Classification:
         kind = "transient"
     elif cls in INPUT_CLASSES:
         kind = "input"
+    elif result.slurm_state in SLURM_RESOURCE:
+        kind = "resource"
+    elif result.slurm_state in SLURM_TRANSIENT:
+        kind = "transient"
     elif result.exit_status in RESOURCE_EXIT or result.exit_code in RESOURCE_EXIT:
         kind = "resource"
     else:
@@ -126,9 +133,13 @@ def classify(result: RunResult, attempt_path: Path) -> Classification:
             kind = "unknown"
     if hit is not None:
         evidence["source"], evidence["line"] = hit
+    if result.slurm_state:
+        evidence["slurm_state"] = result.slurm_state
     resource: str | None = None
     if kind == "resource":
-        if result.exit_status in RESOURCE_EXIT or result.exit_code in RESOURCE_EXIT:
+        if result.slurm_state in SLURM_RESOURCE:
+            resource = SLURM_RESOURCE[result.slurm_state]
+        elif result.exit_status in RESOURCE_EXIT or result.exit_code in RESOURCE_EXIT:
             resource = "memory"
         elif hit is not None and TIME_TEXT.search(hit[1]):
             resource = "time"

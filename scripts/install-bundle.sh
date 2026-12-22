@@ -375,6 +375,44 @@ print(m.version("ugc-wgw-miniwdl"))
 PYEOF
 }
 
+# renders a configuration template of backends/hpc/ from the site values (miniwdl.cfg, and ugc-wdl.cfg when the
+# bundle ships that engine): argv = template, output, KEY=VALUE...
+RENDER_CFG_PY=$(cat <<'PYEOF'
+import json, os, sys
+tpl, out, *pairs = sys.argv[1:]
+kv = dict(pair.split("=", 1) for pair in pairs)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(tpl)), "..", "..", "plugins", "ugc_wgw_miniwdl"))
+from ugc_wgw_miniwdl.policy import parse_memory  # binary units, as the policy file and the WDL use them
+defaults = {"docker": "ubuntu:20.04", "maxRetries": 1, "time_minutes": int(kv.pop("TASK_TIME_MINUTES"))}
+for key, site_key in (("slurm_partition", "SLURM_PARTITION"), ("slurm_account", "SLURM_ACCOUNT"),
+                      ("slurm_partition_gpu", "SLURM_PARTITION_GPU"), ("slurm_account_gpu", "SLURM_ACCOUNT_GPU")):
+    value = kv.pop(site_key).strip()
+    if value:
+        defaults[key] = value   # the *_gpu keys are what miniwdl-slurm uses for tasks with a gpuCount
+kv["TASK_RUNTIME_DEFAULTS"] = json.dumps(defaults)  # one line: configparser continuation rules
+# Apptainer exports APPTAINER_BIND and SINGULARITY_BIND into every container with the whole bind list; miniwdl
+# binds every input file, and past ~500 files that one string exceeds the kernel's 128 KB limit per environment
+# string, so the container's /bin/sh cannot start ("argument list too long"; an 800-sample cohort_call, 2026-10-26).
+# Emptying both lets the cohort tasks run; nothing of ours reads them (docs/guide/04-install.md).
+run_options = ["--containall", "--no-mount", "hostfs", "--env", "APPTAINER_BIND=", "--env", "SINGULARITY_BIND="]
+if kv.pop("SINGULARITY_NV") == "1":
+    run_options.append("--nv")   # bind the host's NVIDIA driver into every container; a no-op on nodes without one
+kv["SINGULARITY_RUN_OPTIONS"] = json.dumps(run_options)
+mm = kv["TASK_MEMORY_MAX"].strip()
+try:
+    kv["TASK_MEMORY_MAX"] = mm if mm in ("0", "-1") else str(parse_memory(mm))
+except ValueError as exc:
+    sys.exit(f"TASK_MEMORY_MAX: {exc}")
+text = open(tpl).read()
+for k, v in kv.items():
+    text = text.replace("{{" + k + "}}", v)
+left = [l for l in text.splitlines() if "{{" in l and not l.lstrip().startswith("#")]
+if left:
+    sys.exit("unrendered placeholders: " + "; ".join(left))
+open(out, "w").write(text)
+PYEOF
+)
+
 # ---- 5. verify-only ------------------------------------------------------
 if [ "$verify_only" -eq 1 ]; then
   log "5. --verify-only: temporary venv and miniwdl check --strict"
@@ -388,6 +426,13 @@ if [ "$verify_only" -eq 1 ]; then
     fi
   done
   log "   engine: $("$staging/venv/bin/miniwdl" --version | head -1)"
+  if [ -f "$src/engine/ugc-wdl" ]; then
+    chmod +x "$src/engine/ugc-wdl"
+    for wf in "$src"/code/workflows/ugc_wgw_*.wdl; do
+      "$src/engine/ugc-wdl" check --strict "$wf" >/dev/null 2>&1 || { log "   FAIL $(basename "$wf") (ugc-wdl check --strict)"; status=1; }
+    done
+    log "   second engine: $("$src/engine/ugc-wdl" --version | head -n 1) (every entrypoint checked with it too)"
+  fi
   if "$python_exe" -c 'import json,sys; m=json.load(open(sys.argv[1])); r=json.load(open(sys.argv[2]))["bundles"]["hifi-wdl-resources"]; sys.exit(0 if any(i.get("image")==r["source"] for i in m.get("images",[])) else 1)' "$src/manifest.json" "$src/code/references.lock"; then
     log "   reference data container: in the bundle"
   else
@@ -484,46 +529,28 @@ if [ -n "$site" ] && [ "$site" != "$site_kept" ]; then
   log "   site file kept as $site_kept"
 fi
 log "   node-local scratch: ${TASK_SCRATCH_ENV:-off}${TASK_SCRATCH_ENV:+ (bound at /mnt/scratch, TMPDIR inside every task)}"
-"$python_exe" - "$dest/code/backends/hpc/miniwdl.cfg.template" "$dest/miniwdl.cfg" \
-  "SIF_CACHE_DIR=$dest/sif" "CALL_CACHE_DIR=$CALL_CACHE_DIR" "TASK_CONCURRENCY=$TASK_CONCURRENCY" \
-  "SLURM_EXTRA_ARGS=$SLURM_EXTRA_ARGS" "TASK_TIME_MINUTES=$TASK_TIME_MINUTES" \
-  "SLURM_PARTITION=$SLURM_PARTITION" "SLURM_ACCOUNT=$SLURM_ACCOUNT" "TASK_CPU_MAX=$TASK_CPU_MAX" \
-  "TASK_MEMORY_MAX=$TASK_MEMORY_MAX" "TASK_RESOURCES=$TASK_RESOURCES" \
-  "SLURM_PARTITION_GPU=$SLURM_PARTITION_GPU" "SLURM_ACCOUNT_GPU=$SLURM_ACCOUNT_GPU" "SINGULARITY_NV=$SINGULARITY_NV" \
-  "TASK_SCRATCH_ENV=$TASK_SCRATCH_ENV" <<'PYEOF'
-import json, os, sys
-tpl, out, *pairs = sys.argv[1:]
-kv = dict(pair.split("=", 1) for pair in pairs)
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(tpl)), "..", "..", "plugins", "ugc_wgw_miniwdl"))
-from ugc_wgw_miniwdl.policy import parse_memory  # binary units, as the policy file and the WDL use them
-defaults = {"docker": "ubuntu:20.04", "maxRetries": 1, "time_minutes": int(kv.pop("TASK_TIME_MINUTES"))}
-for key, site_key in (("slurm_partition", "SLURM_PARTITION"), ("slurm_account", "SLURM_ACCOUNT"),
-                      ("slurm_partition_gpu", "SLURM_PARTITION_GPU"), ("slurm_account_gpu", "SLURM_ACCOUNT_GPU")):
-    value = kv.pop(site_key).strip()
-    if value:
-        defaults[key] = value   # the *_gpu keys are what miniwdl-slurm uses for tasks with a gpuCount
-kv["TASK_RUNTIME_DEFAULTS"] = json.dumps(defaults)  # one line: configparser continuation rules
-# Apptainer exports APPTAINER_BIND and SINGULARITY_BIND into every container with the whole bind list; miniwdl
-# binds every input file, and past ~500 files that one string exceeds the kernel's 128 KB limit per environment
-# string, so the container's /bin/sh cannot start ("argument list too long"; an 800-sample cohort_call, 2026-10-26).
-# Emptying both lets the cohort tasks run; nothing of ours reads them (docs/guide/04-install.md).
-run_options = ["--containall", "--no-mount", "hostfs", "--env", "APPTAINER_BIND=", "--env", "SINGULARITY_BIND="]
-if kv.pop("SINGULARITY_NV") == "1":
-    run_options.append("--nv")   # bind the host's NVIDIA driver into every container; a no-op on nodes without one
-kv["SINGULARITY_RUN_OPTIONS"] = json.dumps(run_options)
-mm = kv["TASK_MEMORY_MAX"].strip()
-try:
-    kv["TASK_MEMORY_MAX"] = mm if mm in ("0", "-1") else str(parse_memory(mm))
-except ValueError as exc:
-    sys.exit(f"TASK_MEMORY_MAX: {exc}")
-text = open(tpl).read()
-for k, v in kv.items():
-    text = text.replace("{{" + k + "}}", v)
-left = [l for l in text.splitlines() if "{{" in l and not l.lstrip().startswith("#")]
-if left:
-    sys.exit("unrendered placeholders: " + "; ".join(left))
-open(out, "w").write(text)
-PYEOF
+render_cfg() {  # $1 = template, $2 = output, then extra KEY=VALUE pairs
+  local tpl=$1 out_cfg=$2; shift 2
+  "$python_exe" -c "$RENDER_CFG_PY" "$tpl" "$out_cfg" \
+    "SIF_CACHE_DIR=$dest/sif" "CALL_CACHE_DIR=$CALL_CACHE_DIR" "TASK_CONCURRENCY=$TASK_CONCURRENCY" \
+    "SLURM_EXTRA_ARGS=$SLURM_EXTRA_ARGS" "TASK_TIME_MINUTES=$TASK_TIME_MINUTES" \
+    "SLURM_PARTITION=$SLURM_PARTITION" "SLURM_ACCOUNT=$SLURM_ACCOUNT" "TASK_CPU_MAX=$TASK_CPU_MAX" \
+    "TASK_MEMORY_MAX=$TASK_MEMORY_MAX" "TASK_RESOURCES=$TASK_RESOURCES" \
+    "SLURM_PARTITION_GPU=$SLURM_PARTITION_GPU" "SLURM_ACCOUNT_GPU=$SLURM_ACCOUNT_GPU" "SINGULARITY_NV=$SINGULARITY_NV" \
+    "TASK_SCRATCH_ENV=$TASK_SCRATCH_ENV" "$@"
+}
+render_cfg "$dest/code/backends/hpc/miniwdl.cfg.template" "$dest/miniwdl.cfg"
+# the second engine, when the bundle ships it: its binary and its configuration, beside miniwdl's (config.json
+# engine: ugc-wdl; ugc-wgw init --engine ugc-wdl, or upgrade --engine ugc-wdl for a project that has run)
+ugc_wdl=""
+if [ -f "$dest/engine/ugc-wdl" ]; then
+  mkdir -p "$dest/bin"
+  cp "$dest/engine/ugc-wdl" "$dest/bin/ugc-wdl" && chmod +x "$dest/bin/ugc-wdl"
+  ugc_wdl=$("$dest/bin/ugc-wdl" --version | head -n 1) || die "the shipped ugc-wdl does not run on this machine"
+  render_cfg "$dest/code/backends/hpc/ugc-wdl.cfg.template" "$dest/ugc-wdl.cfg" \
+    "TASK_HOOK=[\"$(command -v "$python_exe")\", \"$dest/code/bin/ugc-wgw-task-hook\"]"
+  log "   $ugc_wdl at $dest/bin/ugc-wdl, configuration $dest/ugc-wdl.cfg (the optional engine)"
+fi
 if [ -e "$TASK_RESOURCES" ]; then
   "$python_exe" - "$dest/code/plugins/ugc_wgw_miniwdl" "$TASK_RESOURCES" <<'PYEOF' || die "the resource policy is malformed (fix it, then rerun with --force)"
 import sys
@@ -754,5 +781,6 @@ ugc_wgw=$dest/code/bin/ugc-wgw
 resources=$TASK_RESOURCES
 profiles=$prefix/profiles
 plugin=ugc-wgw-miniwdl $plugin
+ugc_wdl=${ugc_wdl:-not in this bundle}
 # next: $dest/code/bin/ugc-wgw init <project_dir> --install $dest --ref-map $ref_map [--profile cpu|parabricks|assembly]
 REPORT

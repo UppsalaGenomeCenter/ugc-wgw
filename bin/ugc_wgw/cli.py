@@ -36,6 +36,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--miniwdl", metavar="EXE", help="miniwdl executable when not using --install")
     s.add_argument("--cfg", metavar="FILE", help="miniwdl.cfg when not using --install")
     s.add_argument("--venv", metavar="DIR", help="engine venv (for version probing)")
+    s.add_argument("--engine", choices=config.ENGINES, default="miniwdl",
+                   help="the WDL engine: miniwdl (default), or ugc-wdl (optional; with --install its executable is <install>/bin/ugc-wdl "
+                        "and its configuration <install>/ugc-wdl.cfg; without, --miniwdl and --cfg name them)")
     s.add_argument("--results", metavar="DIR", help="results root (default: the project dir)")
     s.add_argument("--ref-map", required=True, metavar="FILE",
                    help="ugc-wgw reference map TSV of the build (rendered by install-bundle.sh, ref_map= in its report)")
@@ -68,6 +71,9 @@ def build_parser() -> argparse.ArgumentParser:
                                        "miniwdl_cfg, venv_dir and the reference map under it); the database migrates on the "
                                        "next command; nothing on disk is re-run until submit decides so")
     s.add_argument("--install", required=True, metavar="DIR", help="the version to move to: <root>/versions/<v> or <root>/current")
+    s.add_argument("--engine", choices=config.ENGINES, default=None,
+                   help="also change the project's WDL engine (default: keep it); with the project's own install, a change of engine alone. "
+                        "The two engines share the call cache, so nothing is computed again for the change")
 
     s = sub.add_parser("samples", help="register and list samples")
     ss = s.add_subparsers(dest="samples_command", required=True)
@@ -322,7 +328,7 @@ def _open(a: argparse.Namespace, *, pages: bool = False) -> tuple[config.Config,
 def cmd_upgrade(a: argparse.Namespace) -> int:
     cfg = config.load(Path(a.project))
     setup_logging(cfg.logs_dir, a.verbose, a.color)
-    old, new, changes = config.upgrade_project(cfg, Path(a.install))
+    old, new, changes = config.upgrade_project(cfg, Path(a.install), a.engine)
     if not changes:
         diag(f"{cfg.project_dir} already runs ugc-wgw {new} from {cfg.code_dir}; nothing changed")
         return 0
@@ -351,7 +357,7 @@ def _selection(a: argparse.Namespace) -> Selection:
 
 def cmd_init(a: argparse.Namespace) -> int:
     if a.install:
-        paths = config.derive_from_install(Path(a.install))
+        paths = config.derive_from_install(Path(a.install), a.engine)
         for override, key in ((a.code, "code"), (a.miniwdl, "miniwdl"), (a.cfg, "cfg"), (a.venv, "venv")):
             if override:
                 paths[key] = Path(override)
@@ -372,7 +378,7 @@ def cmd_init(a: argparse.Namespace) -> int:
         return flag if flag is not None else profile.get(key, default)
 
     cfg = config.init_project(
-        Path(a.project_dir), code=code, miniwdl=miniwdl, cfg=cfg_file, venv=venv,
+        Path(a.project_dir), code=code, miniwdl=miniwdl, cfg=cfg_file, venv=venv, engine=a.engine,  # type: ignore[arg-type]
         results=Path(a.results) if a.results else None, ref_map=Path(a.ref_map), registry=a.registry,
         max_inflight=int(pick(a.max_inflight, "max_inflight", 4)),  # type: ignore[arg-type]
         poll_interval=float(pick(a.poll_interval, "poll_interval", 30.0)),  # type: ignore[arg-type]
@@ -520,7 +526,7 @@ def cmd_submit(a: argparse.Namespace, retry: bool = False) -> int:
         try:
             engine_info = engine.probe(cfg)
             if res.rules and engine_info.get("ugc_wgw_miniwdl", "unknown") == "unknown":
-                diag("warning: the engine venv has no ugc_wgw_resources task plugin: the policy rows will not apply")
+                diag("warning: " + engine.NO_POLICY[cfg.engine])
             LOGGER.info(res.summary())
             diag(res.summary())
             reconcile(cfg, db, events, code, engine_info)

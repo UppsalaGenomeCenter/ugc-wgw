@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""ugc-wgw-task-hook — the project's resource policy as a task hook of ugc-wdl (docs/DESIGN.md §18 2026-12-22).
+
+ugc-wdl cannot load miniwdl's Python plugins; it runs a program for each task instead, once the task's runtime
+section is evaluated and capped, gives it one JSON object on standard input (the task's name, its runtime values
+under miniwdl's names, the whole configuration with the per-run MINIWDL__SECTION__KEY overrides applied) and
+reads the answer from standard output: the runtime values to change and lines for the task's log.
+
+    [task_runtime]
+    hook = ["/usr/bin/python3", "<code>/bin/ugc-wgw-task-hook"]
+
+This program is an adapter and holds no rule of its own: it hands the hook's input to the functions the miniwdl
+plugin uses (plugins/ugc_wgw_miniwdl/ugc_wgw_miniwdl/resources.py: the rows of [ugc_wgw] resources, the GPU type,
+the driver's escalations and learned minimums), so both engines apply one policy and write the same log lines
+("ugc-wgw resource policy applied", "ugc-wgw gpu request", "ugc-wgw resource escalation applied"), which
+bin/ugc_wgw/wdllog.py reads. A policy file that cannot be read fails the task, with the file and line, as under
+miniwdl.
+
+Not here: the second try of a task killed for time or memory (the plugin's inrun.py). ugc-wdl runs its hook
+before the first try only; until it calls the hook on every try, a kill is escalated by the driver between runs.
+
+Requires: python3 >= 3.9 (stdlib only).
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "plugins" / "ugc_wgw_miniwdl"))
+
+from ugc_wgw_miniwdl import policy, resources  # noqa: E402
+
+# what ugc-wdl lets a hook set (its documentation, "What it answers")
+SETTABLE = ("cpu", "memory_reservation", "memory_limit", "maxRetries", "preemptible", "docker", "time_minutes",
+            "slurm_partition", "slurm_partition_gpu", "slurm_account", "slurm_account_gpu", "slurm_constraint",
+            "gpuCount", "gpuType")
+LEVELS = ((40, "error"), (30, "warning"), (25, "notice"), (20, "info"), (15, "verbose"), (0, "debug"))
+
+
+class Config:
+    """The hook's `config` object behind the `get(section, key, default)` the plugin's functions call."""
+
+    def __init__(self, doc: object) -> None:
+        self.doc: Dict[str, Any] = doc if isinstance(doc, dict) else {}
+
+    def get(self, section: str, key: str, default: Optional[str] = None) -> Optional[str]:
+        sec = self.doc.get(section)
+        value = sec.get(key) if isinstance(sec, dict) else None
+        return default if value is None else str(value)
+
+
+class Log:
+    """Collects what the plugin's functions log, as the hook's `log` records."""
+
+    def __init__(self) -> None:
+        self.records: List[Dict[str, object]] = []
+
+    def log(self, level: int, message: object) -> None:
+        name = next(n for floor, n in LEVELS if level >= floor)
+        fields = getattr(message, "kwargs", None)
+        self.records.append({"level": name, "message": str(getattr(message, "message", message)),
+                             "fields": fields if isinstance(fields, dict) else {}})
+
+    def warning(self, message: object) -> None:
+        self.log(30, message)
+
+    def info(self, message: object) -> None:
+        self.log(20, message)
+
+
+class Task:
+    """The task as the plugin's functions see a miniwdl container: its runtime values, and the host's limits
+    (none with SLURM, as miniwdl-slurm reports none)."""
+
+    def __init__(self, runtime: object, limits: object) -> None:
+        self.runtime_values: Dict[str, Any] = dict(runtime) if isinstance(runtime, dict) else {}
+        self.limits = limits if isinstance(limits, dict) else {}
+
+    def detect_resource_limits(self, _cfg: object, _logger: object) -> Optional[Dict[str, int]]:
+        cpu, mem = self.limits.get("cpu"), self.limits.get("mem_bytes")
+        if not isinstance(cpu, int) or not isinstance(mem, int):
+            return None
+        return {"cpu": cpu, "mem_bytes": mem}
+
+
+def answer(doc: Dict[str, Any]) -> Dict[str, object]:
+    cfg, log = Config(doc.get("config")), Log()
+    task = Task(doc.get("runtime"), doc.get("limits"))
+    before = dict(task.runtime_values)
+    resources.apply_policy(cfg, log, str(doc.get("task") or ""), task)   # type: ignore[arg-type]
+    after = task.runtime_values
+    changed: Dict[str, object] = {}
+    for key in SETTABLE:
+        if key in after and after[key] != before.get(key, object()):
+            changed[key] = after[key]
+        elif key in before and key not in after:
+            changed[key] = None          # taken away (an empty gpuType)
+    out: Dict[str, object] = {}
+    if changed:
+        out["runtime"] = changed
+    if log.records:
+        out["log"] = log.records
+    return out
+
+
+def main() -> int:
+    try:
+        doc = json.load(sys.stdin)
+    except ValueError as exc:
+        print(f"ugc-wgw-task-hook: the hook's input is not JSON: {exc}", file=sys.stderr)
+        return 2
+    if not isinstance(doc, dict) or doc.get("hook") != "task":
+        print(f"ugc-wgw-task-hook: not a task hook's input (hook = {doc.get('hook') if isinstance(doc, dict) else doc!r})", file=sys.stderr)
+        return 2
+    try:
+        out = answer(doc)
+    except policy.PolicyError as exc:
+        print(f"ugc-wgw resource policy: {exc}", file=sys.stderr)
+        return 1
+    if out:
+        json.dump(out, sys.stdout, sort_keys=True)
+        sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

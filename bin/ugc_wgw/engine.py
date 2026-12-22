@@ -1,6 +1,8 @@
 """Launching `miniwdl run` and reading what it left behind (verified against miniwdl 1.15.0)."""
 from __future__ import annotations
 
+import configparser
+import json
 import os
 import subprocess
 from dataclasses import dataclass
@@ -69,9 +71,36 @@ def engine_python(cfg: Config) -> Path:
     return base / "python"
 
 
+HOOK_NAME = "ugc-wgw-task-hook"   # bin/ugc-wgw-task-hook: the resource policy under ugc-wdl ([task_runtime] hook)
+NO_POLICY = {"miniwdl": "the engine venv has no ugc_wgw_resources task plugin: the policy rows will not apply",
+             "ugc-wdl": f"[task_runtime] hook of the engine's configuration does not name {HOOK_NAME}: the policy rows will not apply"}
+
+
+def task_hook(cfg_path: Path) -> list[str]:
+    """`[task_runtime] hook` of a ugc-wdl configuration: the program and its arguments, [] when there is none."""
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cp.read(cfg_path)
+        value = json.loads(cp.get("task_runtime", "hook", fallback="[]") or "[]")
+    except (configparser.Error, ValueError, OSError):
+        return []
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
 def probe(cfg: Config) -> dict[str, str]:
-    info = {"miniwdl": _run([str(cfg.miniwdl), "--version"]), "miniwdl_slurm": "unknown", "apptainer": "unknown",
+    """The versions of what runs the workflows, for the run manifest. The keys are miniwdl's whatever the engine:
+    `miniwdl` holds the executable's own version line (ugc-wdl answers `ugc-wdl <version> (<commit>)`), and
+    `ugc_wgw_miniwdl` says what applies the resource policy: the plugin's version under miniwdl, the hook under
+    ugc-wdl, "unknown" when neither is in place."""
+    info = {"engine": cfg.engine, "miniwdl": _run([str(cfg.miniwdl), "--version"]), "miniwdl_slurm": "unknown", "apptainer": "unknown",
             "ugc_wgw_miniwdl": "unknown"}
+    if cfg.engine == "ugc-wdl":
+        info["miniwdl_slurm"] = "built in"
+        hook = task_hook(cfg.miniwdl_cfg)
+        if any(Path(part).name == HOOK_NAME for part in hook):
+            info["ugc_wgw_miniwdl"] = "task hook"
+        info["apptainer"] = _run(["apptainer", "--version"])
+        return info
     python = engine_python(cfg)
     if python.exists():
         info["miniwdl_slurm"] = _run([str(python), "-c",
@@ -92,12 +121,13 @@ class RunResult:
     task_dir: str | None = None    # failed task's directory, from miniwdl's error document
     node: str | None = None
     exit_status: int | None = None
+    slurm_state: str | None = None   # the failed job's end state, when the engine's error document names it (ugc-wdl)
 
 
 def _failed(doc: object, exit_code: int | None) -> RunResult:
     info = error_info(doc)
     return RunResult("failed", exit_code, info.error_class, info.message, task_dir=info.task_dir, node=info.node,
-                     exit_status=info.exit_status)
+                     exit_status=info.exit_status, slurm_state=info.slurm_state)
 
 
 def read_result(attempt_path: Path, exit_code: int | None) -> RunResult | None:
@@ -117,5 +147,5 @@ def read_result(attempt_path: Path, exit_code: int | None) -> RunResult | None:
         outputs = read_json(files.outputs)
         return RunResult("success", exit_code, outputs=outputs if isinstance(outputs, dict) else {})
     if failed_exit:
-        return RunResult("failed", exit_code, "NoResult", f"miniwdl exited {exit_code} without run.json")
+        return RunResult("failed", exit_code, "NoResult", f"the engine exited {exit_code} without run.json")
     return None

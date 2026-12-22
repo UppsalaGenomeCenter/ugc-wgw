@@ -5,6 +5,39 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.6.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. No workflow change.
+
+**A second WDL engine can be chosen per project:
+[ugc-wdl](https://github.com/iggyB/ugc-wdl), one static binary with
+its own SLURM backend that takes miniwdl's command line, configuration
+and run directories.** miniwdl stays the default and nothing has to be
+done. To try it: `ugc-wgw init ... --engine ugc-wdl`, or `ugc-wgw
+upgrade --install <dir> --engine ugc-wdl` for a project that has run
+(and `--engine miniwdl` to go back). The two engines share the call
+cache, so a change of engine computes nothing again. It is new; try it
+on a project of its own first (guide chapter 04, "The second engine").
+
+<details>
+<summary>Details</summary>
+
+- The bundle ships ugc-wdl 0.3.1, pinned by the checksum of its
+  release archive (`bundle/ugc-wdl.lock`); the installer writes
+  `bin/ugc-wdl` and `ugc-wdl.cfg` beside miniwdl's files.
+- The resource policy is applied by `bin/ugc-wgw-task-hook`, ugc-wdl's
+  task hook: the same rules and the same log lines as the miniwdl
+  plugin.
+- Under ugc-wdl a try killed for memory is tried again in its run with
+  more; one killed for wall time is given more at the run's next
+  attempt. `ugc-wgw stage-inputs --nested` needs miniwdl.
+- With either engine the driver reads a failed job's end state from
+  the engine's error document when it is there.
+
+</details>
+
 ## 1.5.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

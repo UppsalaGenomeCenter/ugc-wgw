@@ -59,6 +59,7 @@ Provenance.
 | `--install DIR` | | Install version directory; derives `code/`, `venv/bin/miniwdl`, `miniwdl.cfg` and `venv/` from it. All four must exist. |
 | `--code`, `--miniwdl`, `--cfg` | | The three paths individually, for a checkout without an install prefix (dev machine). Either `--install` or all three. |
 | `--venv DIR` | | Engine virtual environment, used only to report the miniwdl-slurm version in manifests. |
+| `--engine miniwdl\|ugc-wdl` | `miniwdl` | The WDL engine. With `--install`, `ugc-wdl` takes `bin/ugc-wdl` and `ugc-wdl.cfg` of the version in the place of `venv/bin/miniwdl` and `miniwdl.cfg` (chapter 04, "The second engine"). |
 | `--results DIR` | the project dir | Results root. |
 | `--ref-map FILE` | required | The reference map rendered by the installer (`ref_map=` in its report): reference files, scalars and scatter regions of one build. Passed to every stage. |
 | `--registry STR` | `ghcr.io/uppsalagenomecenter` | Registry prefix of the ugc-built images (hifiasm, minimap2, svx, trgt-lps), as they were cached. |

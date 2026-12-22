@@ -71,6 +71,7 @@ class ErrorInfo:
     task_dir: str | None = None   # directory of the failed task (innermost `dir`, else the top-level `from_dir`)
     node: str | None = None       # workflow node id, e.g. call-deepvariant-03-chr3
     exit_status: int | None = None
+    slurm_state: str | None = None   # the job's end state (TIMEOUT, OUT_OF_MEMORY, NODE_FAIL...) when the engine gives it
 
 
 def error_info(doc: object) -> ErrorInfo:
@@ -91,8 +92,9 @@ def error_info(doc: object) -> ErrorInfo:
     if not task_dir:
         task_dir = doc.get("from_dir")
     node = cur.get("node") or cur.get("run")
+    state = cur.get("slurm_state")
     return ErrorInfo(cls, str(msg or ""), str(task_dir) if task_dir else None, str(node) if node else None,
-                     int(exit_status) if isinstance(exit_status, int) else None)
+                     int(exit_status) if isinstance(exit_status, int) else None, str(state) if state else None)
 
 
 def innermost_error(doc: object) -> tuple[str, str]:

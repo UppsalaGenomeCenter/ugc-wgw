@@ -281,6 +281,9 @@ def own_rows(cfg: Config, stage: str) -> list[Row]:
 
 def available_inputs(cfg: Config, stages: list[str]) -> dict[str, list[dict[str, object]]]:
     """miniwdl's own list per stage (own and call-qualified inputs), from wdl_available_inputs.py in the engine venv."""
+    if cfg.engine != "miniwdl":
+        raise UgcError(f"--nested lists the call inputs with miniwdl's WDL package, which engine {cfg.engine} does not have; "
+                       "use the driver of a project on miniwdl, or leave --nested out")
     python = engine_python(cfg)
     if not python.exists():
         raise UgcError(f"--nested lists the call inputs with miniwdl's WDL package, which needs the engine's Python; "

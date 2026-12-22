@@ -1,0 +1,8 @@
+{
+  "_comment": "The optional second engine shipped in the bundle (docs/DESIGN.md §18 2026-12-22): one static binary, pinned by the sha256 of its release archive. make-bundle.sh fetches the archive, checks it and ships its contents as engine/; install-bundle.sh puts the binary at <version>/bin/ugc-wdl. To move to another release change version, url and sha256 together (the archive's own .sha256 file on the release page).",
+  "name": "ugc-wdl",
+  "version": "0.3.1",
+  "url": "https://github.com/iggyB/ugc-wdl/releases/download/v0.3.1/ugc-wdl-v0.3.1-x86_64-unknown-linux-musl.tar.gz",
+  "sha256": "d2c4b52fe4b60c2efaf009aff0cc8fb921018031f15cbc0df27b9263fa5c94d4",
+  "licence": "MIT"
+}

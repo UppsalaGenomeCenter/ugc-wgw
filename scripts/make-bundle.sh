@@ -188,6 +188,28 @@ plugin_whl=$(find "$build/wheels" -maxdepth 1 -name 'ugc_wgw_miniwdl-*.whl' | he
 plugin_version=$(basename "$plugin_whl" | cut -d- -f2)
 { cat "$build/code/bundle/requirements.txt"; echo "# built by make-bundle.sh from code/plugins/ugc_wgw_miniwdl"; echo "ugc-wgw-miniwdl==$plugin_version"; } > "$build/wheels/requirements.txt"
 
+# ---- 3d. the second engine (bundle/ugc-wdl.lock) --------------------------
+# ugc-wdl is one static binary: its release archive is fetched once (kept under <out>/engine-cache), checked
+# against the lock's sha256 and shipped unpacked as engine/ (the binary with its licence and notices)
+lock="$build/code/bundle/ugc-wdl.lock"
+if [ -f "$lock" ]; then
+  read -r eng_version eng_url eng_sha < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["version"], d["url"], d["sha256"])' "$lock")
+  log "3d. ugc-wdl $eng_version"
+  mkdir -p "$out/engine-cache" "$build/engine"
+  archive="$out/engine-cache/$(basename "$eng_url")"
+  if [ ! -f "$archive" ] || [ "$(sha256sum "$archive" | cut -d' ' -f1)" != "$eng_sha" ]; then
+    curl -fsSL --retry 3 -o "$archive.tmp" "$eng_url" || { echo "cannot fetch $eng_url" >&2; exit 1; }
+    mv "$archive.tmp" "$archive"
+  fi
+  [ "$(sha256sum "$archive" | cut -d' ' -f1)" = "$eng_sha" ] \
+    || { echo "$archive: sha256 differs from bundle/ugc-wdl.lock" >&2; exit 1; }
+  tar -xzf "$archive" -C "$build/engine" --strip-components 1
+  [ -x "$build/engine/ugc-wdl" ] || { echo "the archive of ugc-wdl $eng_version holds no ugc-wdl executable" >&2; exit 1; }
+  got=$("$build/engine/ugc-wdl" --version | head -n 1)
+  case "$got" in "ugc-wdl $eng_version "*|"ugc-wdl $eng_version") ;; *) echo "the shipped ugc-wdl says '$got', the lock $eng_version" >&2; exit 1 ;; esac
+  log "    $got"
+fi
+
 # ---- 3c. fetched references (references.lock <entry>.fetched[]) ----------
 log "3c. fetched references"
 python3 - "$build/code/references.lock" "$build/references" "$without_ancestry" <<'PYEOF' || exit 1

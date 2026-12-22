@@ -553,6 +553,25 @@ project recorded about each read file at registration.
   13); the flags are evaluated at every `summary`, so nothing is built
   again for it.
 
+## 1.6.0: a second engine, as an option
+
+The bundle ships ugc-wdl beside miniwdl (chapter 04, "The second
+engine"): one static binary with its own SLURM backend that takes
+miniwdl's command line, configuration and run directories. miniwdl
+stays the default; a project uses ugc-wdl only when asked to
+(`init --engine ugc-wdl`, or `upgrade --install <dir> --engine
+ugc-wdl` for a project that has run, and `--engine miniwdl` to go
+back). The two share the call cache, so a change of engine computes
+nothing again.
+
+- No workflow change: every task's inputs are those of 1.5.0.
+- The installer writes `bin/ugc-wdl` and `ugc-wdl.cfg` into the
+  version's directory; a site that does not use them needs nothing.
+- `config.json` gains `engine`; a project without the key runs
+  miniwdl, as before.
+- Under either engine the driver now reads a failed job's end state
+  from the engine's error document when it is there.
+
 ## 1.5.0: ribosomal DNA masked before the graph, as an option
 
 One workflow change, in `cohort_pangenome` only, and off unless you

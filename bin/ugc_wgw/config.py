@@ -40,15 +40,19 @@ def _str_list(value: object, what: str) -> list[str]:
     return [v.strip() for v in value]
 
 
+ENGINES = ("miniwdl", "ugc-wdl")   # the WDL engine of a project: miniwdl (the default), or ugc-wdl (DESIGN §18 2026-12-22)
+
+
 @dataclass
 class Config:
     project_dir: Path
     code_dir: Path
-    miniwdl: Path
-    miniwdl_cfg: Path
+    miniwdl: Path                # the engine's executable (miniwdl, or ugc-wdl: both take the same command line)
+    miniwdl_cfg: Path            # the engine's configuration file
     results_dir: Path
     ref_map_file: Path
-    venv_dir: Path | None = None
+    venv_dir: Path | None = None   # miniwdl's Python environment; None with ugc-wdl, which has none
+    engine: str = "miniwdl"
     ugc_wgw_container_registry: str = DEFAULT_REGISTRY
     backend: str = "HPC"
     preemptible: bool = True
@@ -126,6 +130,7 @@ class Config:
             "miniwdl": str(self.miniwdl),
             "miniwdl_cfg": str(self.miniwdl_cfg),
             "venv_dir": str(self.venv_dir) if self.venv_dir else None,
+            "engine": self.engine,
             "results_dir": str(self.results_dir),
             "ref_map_file": str(self.ref_map_file),
             "ugc_wgw_container_registry": self.ugc_wgw_container_registry,
@@ -187,6 +192,7 @@ class Config:
             results_dir=p("results_dir"),
             ref_map_file=p("ref_map_file"),
             venv_dir=opt("venv_dir"),
+            engine=_engine(doc.get("engine")),
             ugc_wgw_container_registry=str(doc.get("ugc_wgw_container_registry", DEFAULT_REGISTRY)),
             backend=str(doc.get("backend", "HPC")),
             preemptible=bool(doc.get("preemptible", True)),
@@ -361,18 +367,28 @@ def profile_meta(path: Path, profile: dict[str, object]) -> dict[str, object]:
     return {"name": Path(path).stem, "path": str(path), "sha256": sha256_file(Path(path)), "applied": sorted(applied)}
 
 
-def derive_from_install(install: Path) -> dict[str, Path]:
-    """Paths inside an install prefix version dir (`<root>/versions/<v>` or `<root>/current`), DESIGN §14."""
+def _engine(value: object) -> str:
+    name = str(value or "miniwdl")
+    if name not in ENGINES:
+        raise UgcError(f"engine is {name!r}; it is one of {', '.join(ENGINES)}")
+    return name
+
+
+def derive_from_install(install: Path, engine: str = "miniwdl") -> dict[str, Path | None]:
+    """Paths inside an install prefix version dir (`<root>/versions/<v>` or `<root>/current`), DESIGN §14: the
+    code, and the engine's executable and configuration file. miniwdl lives in the version's Python environment;
+    ugc-wdl is one file, `bin/ugc-wdl`, with `ugc-wdl.cfg` beside miniwdl's, and has no environment."""
     install = install.resolve()
-    paths = {
-        "code": install / "code",
-        "miniwdl": install / "venv" / "bin" / "miniwdl",
-        "cfg": install / "miniwdl.cfg",
-        "venv": install / "venv",
-    }
-    missing = [f"{k}: {v}" for k, v in paths.items() if not v.exists()]
+    paths: dict[str, Path | None]
+    if _engine(engine) == "ugc-wdl":
+        paths = {"code": install / "code", "miniwdl": install / "bin" / "ugc-wdl", "cfg": install / "ugc-wdl.cfg", "venv": None}
+    else:
+        paths = {"code": install / "code", "miniwdl": install / "venv" / "bin" / "miniwdl", "cfg": install / "miniwdl.cfg",
+                 "venv": install / "venv"}
+    missing = [f"{k}: {v}" for k, v in paths.items() if v is not None and not v.exists()]
     if missing:
-        raise UgcError("install prefix is incomplete; missing " + ", ".join(missing))
+        raise UgcError(f"install prefix is incomplete for engine {engine}; missing " + ", ".join(missing)
+                       + (" (a bundle from 1.6.0 on ships ugc-wdl)" if engine == "ugc-wdl" else ""))
     return paths
 
 
@@ -428,16 +444,18 @@ def check_engine_paths(cfg: "Config", *, pages: bool = False) -> str:
             stray.append(f"ref_map_file = {cfg.ref_map_file}")
         if stray:
             raise UgcError(f"the project's code_dir is {vdir.name} but " + "; ".join(stray) + f" (not under {vdir}): every "
-                           f"engine path must belong to one installed version, else miniwdl resolves images from another "
+                           f"engine path must belong to one installed version, else the engine resolves images from another "
                            f"version's SIF directory and the workflows read another version's reference map; {remedy}")
     return version
 
 
-def upgrade_project(cfg: "Config", install: Path) -> tuple[str, str, dict[str, tuple[str, str]]]:
+def upgrade_project(cfg: "Config", install: Path, engine: str | None = None) -> tuple[str, str, dict[str, tuple[str, str]]]:
     """Point a project at another installed version: the four engine paths from `install` (DESIGN §14) and the
-    reference map at the same relative place under the new code dir when it lived under the old one. Writes
-    config.json (a copy of the old one stays as config.json.<old version>). Returns (old, new, changes)."""
-    paths = derive_from_install(install)
+    reference map at the same relative place under the new code dir when it lived under the old one. `engine`
+    changes the project's engine at the same time (to the same install: a change of engine alone); None keeps it.
+    Writes config.json (a copy of the old one stays as config.json.<old version>). Returns (old, new, changes)."""
+    new_engine = _engine(engine or cfg.engine)
+    paths = derive_from_install(install, new_engine)
     old_version = read_version(cfg.code_dir)
     new_version = read_version(paths["code"])
     changes: dict[str, tuple[str, str]] = {}
@@ -459,14 +477,17 @@ def upgrade_project(cfg: "Config", install: Path) -> tuple[str, str, dict[str, t
     for key, old, new in (("code_dir", cfg.code_dir, paths["code"]), ("miniwdl", cfg.miniwdl, paths["miniwdl"]),
                           ("miniwdl_cfg", cfg.miniwdl_cfg, paths["cfg"]), ("venv_dir", cfg.venv_dir, paths["venv"]),
                           ("ref_map_file", cfg.ref_map_file, ref_map)):
-        if old is None or Path(old).resolve() != Path(new).resolve():
+        if (old is None) != (new is None) or (old is not None and new is not None and Path(old).resolve() != Path(new).resolve()):
             changes[key] = (str(old), str(new))
+    if new_engine != cfg.engine:
+        changes["engine"] = (cfg.engine, new_engine)
     if changes:
         backup = cfg.config_path.with_name(f"config.json.{old_version}")
         if not backup.exists():
             backup.write_bytes(cfg.config_path.read_bytes())
-        cfg.code_dir, cfg.miniwdl, cfg.miniwdl_cfg, cfg.venv_dir, cfg.ref_map_file = (
+        cfg.code_dir, cfg.miniwdl, cfg.miniwdl_cfg, cfg.venv_dir, cfg.ref_map_file = (   # type: ignore[assignment]
             paths["code"], paths["miniwdl"], paths["cfg"], paths["venv"], ref_map)
+        cfg.engine = new_engine
         save(cfg)
     return old_version, new_version, changes
 
@@ -516,6 +537,7 @@ def init_project(
     ref_map: Path,
     results: Path | None = None,
     venv: Path | None = None,
+    engine: str = "miniwdl",
     registry: str = DEFAULT_REGISTRY,
     max_inflight: int = 4,
     poll_interval: float = 30.0,
@@ -553,6 +575,7 @@ def init_project(
         results_dir=(results or project_dir).resolve(),
         ref_map_file=ref_map.resolve(),
         venv_dir=venv.resolve() if venv else None,
+        engine=_engine(engine),
         ugc_wgw_container_registry=registry,
         max_inflight=max_inflight,
         poll_interval=poll_interval,

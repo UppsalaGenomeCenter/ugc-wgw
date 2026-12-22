@@ -301,6 +301,9 @@ again with `--force`.
 │   ├── wheels/               miniwdl, miniwdl-slurm, their dependencies, pip, the ugc-wgw-miniwdl plugin
 │   ├── venv/                 python3 -m venv with the wheels installed; venv/bin/miniwdl
 │   ├── miniwdl.cfg           rendered from backends/hpc/miniwdl.cfg.template and the site file
+│   ├── engine/, bin/ugc-wdl  the optional second engine as shipped (one static binary, its licence and
+│                             notices) and where it is installed
+│   ├── ugc-wdl.cfg           its configuration, rendered from backends/hpc/ugc-wdl.cfg.template
 │   ├── references/           the rendered reference map for this version (ugc_wgw_ref_map.<build>.tsv)
 │   ├── inputs/               rendered inputs templates, one per stage (for running a stage by hand)
 │   ├── manifest.json         what the bundle contained, with checksums and image digests
@@ -350,6 +353,47 @@ How a SIF is named: `docker://` plus the image reference with every `/` and
 becomes `docker___quay.io_pacbio_glnexus@sha256_ce6f....sif`. The container
 registry names written into the rendered inputs must therefore match the
 names the images were cached under; the installer takes them from the bundle.
+
+## The second engine: ugc-wdl (optional)
+
+Since 1.6.0 a bundle also ships [ugc-wdl](https://github.com/iggyB/ugc-wdl),
+a WDL runner in one static binary that takes miniwdl's command line,
+configuration and run directories. A project uses it when it asks for
+it; miniwdl stays the default, and nothing changes for a project that
+does not ask.
+
+```bash
+ugc-wgw init <project> --install <prefix>/current --ref-map <map> --engine ugc-wdl     # a new project
+ugc-wgw --project <project> upgrade --install <prefix>/current --engine ugc-wdl        # one that has run
+ugc-wgw --project <project> upgrade --install <prefix>/current --engine miniwdl        # and back
+```
+
+**Changing engine computes nothing again.** For these workflows the
+two engines give every task the same call-cache key and read each
+other's entries, and `ugc-wdl.cfg` names the same cache directory. A
+stage that ran under one engine replays under the other.
+
+What differs, all of it in `<prefix>/versions/<v>/ugc-wdl.cfg`:
+
+| | miniwdl | ugc-wdl |
+|---|---|---|
+| engine | a Python environment (`venv/`), wheels for the cluster's Python | one file, `bin/ugc-wdl` |
+| SLURM | miniwdl-slurm: an `sbatch --wait` per job | built in: `sbatch`, and one `squeue` poller for all jobs of a run |
+| `[scheduler] container_backend` | `ugc_slurm_singularity` | `slurm_singularity` |
+| node-local scratch | `[ugc_wgw] scratch_env`, by our plugin | `[slurm] scratch_env`, built in |
+| the resource policy (chapter 12) | the `ugc_wgw_resources` plugin | `[task_runtime] hook`: `bin/ugc-wgw-task-hook`, the same rules and the same log lines |
+| a try killed for memory | tried again in the run with more (the plugin) | tried again in the run with more (`memory_retry_multiplier = 2.0`) |
+| a try killed for wall time | tried again in the run with more (the plugin) | not tried again in the run; the driver gives the next attempt of the run more, as it does for both engines |
+| outputs across file systems | symlinked (our plugin) | symlinked (built in) |
+| a failed job's end state | found in `slurm-<id>.out` | in the error document (`slurm_state`), which the driver reads first |
+
+Not available under ugc-wdl: `ugc-wgw stage-inputs --nested`, which
+lists call inputs with miniwdl's own library.
+
+It is new: the comparison with miniwdl on these workflows (checks,
+cache keys, a replay of every stage, failures) found the two alike,
+and the SLURM side has not yet run on a cluster under this project.
+Try it on a project of its own before a campaign.
 
 ## The SIF store
 

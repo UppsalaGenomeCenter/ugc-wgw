@@ -18,6 +18,7 @@ when stderr is a terminal and `NO_COLOR` is unset. The file log
 | `--install DIR` | | Install version directory (`<prefix>/versions/<v>` or `<prefix>/current`); derives the code, miniwdl, config and venv paths. |
 | `--code DIR`, `--miniwdl EXE`, `--cfg FILE` | | The paths individually; either `--install` or all three. |
 | `--venv DIR` | | Engine venv, for version probing only. |
+| `--engine miniwdl\|ugc-wdl` | `miniwdl` | The WDL engine of the project (chapter 04, "The second engine"). `upgrade --install DIR --engine NAME` changes it for a project that has run; the call cache is shared, so nothing is computed again. |
 | `--results DIR` | project dir | Results root. |
 | `--ref-map FILE` | required | The rendered reference map (`ref_map=` in the installer's report). |
 | `--registry STR` | `ghcr.io/uppsalagenomecenter` | Registry prefix of the ugc-built images. |

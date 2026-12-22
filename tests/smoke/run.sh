@@ -55,7 +55,7 @@
 # Stages default to subject HG002 (sample stages) or the cohort of their mode (cohort stages);
 # singleton/cohort_merge run in standalone, upstream/cohort_call/downstream in joint,
 # assembly/assembly_call/cohort_pangenome in assembly (cohort SMOKE, chromosomes chr20 only: init
-# sets stage_inputs.cohort_pangenome.chromosomes and full_graph, and cohort_tr.outlier_min_called = 4 for the four members). Joint mode uses cohort SMOKEJ (same members) because results paths
+# sets stage_inputs.cohort_pangenome.chromosomes, full_graph and mask_rdna with a chr20 stand-in unit, and cohort_tr.outlier_min_called = 4 for the four members). Joint mode uses cohort SMOKEJ (same members) because results paths
 # do not encode the mode and cohort_merge would otherwise count as done after standalone.
 set -euo pipefail
 
@@ -207,11 +207,15 @@ doc = json.load(open(path))
 doc.setdefault("stage_inputs", {}).setdefault("cohort_pangenome", {})["chromosomes"] = ["chr20"]
 # the optional full (unclipped) graph beside the clip graph: one short task more, so that the smoke runs it
 doc["stage_inputs"]["cohort_pangenome"]["full_graph"] = True
+# the optional rDNA masking, so that the smoke runs its task and the wiring behind it: chr21 is not in the smoke's data,
+# so a 13 kb stretch of chr20's long arm stands in for the reference's rDNA unit (every haplotype has it once)
+doc["stage_inputs"]["cohort_pangenome"]["mask_rdna"] = True
+doc["stage_inputs"]["cohort_pangenome"]["rdna_unit"] = "chr20:40000001-40013314"
 # four members: cohort_tr's outlier scan needs its floor of called members lowered to run at all
 doc["stage_inputs"].setdefault("cohort_tr", {})["outlier_min_called"] = 4
 json.dump(doc, open(path, "w"), indent=2, sort_keys=True)
 PY
-  log "stage_inputs.cohort_pangenome.chromosomes = [chr20], full_graph = true; stage_inputs.cohort_tr.outlier_min_called = 4"
+  log "stage_inputs.cohort_pangenome.chromosomes = [chr20], full_graph = true, mask_rdna = true (rdna_unit chr20:40000001-40013314); stage_inputs.cohort_tr.outlier_min_called = 4"
   if [ -n "$hifiasm_threads" ]; then
     # the request and the command's -t both come from this workflow input; a policy row would change only the request
     python3 - "$project/.ugc-wgw/config.json" "$hifiasm_threads" <<'PY'
@@ -470,6 +474,7 @@ cmd_all() {  # cmd_all [standalone] [joint] [assembly] [graph_gt]: the named pha
     for m in $(members); do cmd_check assembly "$m" || fails=$((fails + 1)); done
     for m in $(members); do cmd_check assembly_call "$m" || fails=$((fails + 1)); done
     cmd_check cohort_pangenome SMOKE || fails=$((fails + 1))
+    python3 "$here/mask-rdna.py" "$results" SMOKE >&2 || fails=$((fails + 1))
   fi
   if [[ "$want" == *" graph_gt "* ]]; then
     # the one read-based stage that needs the assembly track: a chr20 graph of the parents (their mappings replay

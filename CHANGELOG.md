@@ -5,6 +5,44 @@ offline bundle. An entry opens with the upstream tag it is built on and a
 short summary, with anything an existing project has to do; the rest is
 under Details.
 
+## 1.5.0
+
+Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its
+reference data container `GRCh38_GIABv3`; references and images as
+1.2.0. One change, in the graph stage, and off unless it is turned on.
+
+**The members' ribosomal DNA can be masked before the graph is
+built** (`"mask_rdna": true` under `stage_inputs.cohort_pangenome`).
+GRCh38 has rDNA on chr21 only, so the rDNA contigs of all five
+acrocentric chromosomes are assigned to chr21, where they make it the
+slowest chromosome of a graph of many genomes and add next to nothing
+to it. Nothing has to be done: without the setting a graph is built as
+before and an existing one replays. With it, every chromosome's tasks
+of a cohort are computed again (guide chapter 10; stage page
+`cohort_pangenome`, "Ribosomal DNA").
+
+<details>
+<summary>Details</summary>
+
+- Why chr21: once one haplotype's rDNA contigs are in minigraph's
+  graph, each rDNA unit of a later contig is chained across the
+  reference's run of N beside its own copies and pays a base
+  alignment of over a hundred kb on one core, in the construct and
+  again in the mapping. On public sequence: GRCh38's chr21 with
+  T2T-CHM13's takes the construct command 320 seconds, chr22's pair
+  54.
+- The new task aligns the reference's unit (`rdna_unit`, default
+  GRCh38's RNA45SN2 at `chr21:8205988-8219301`) to every haplotype's
+  contigs of that chromosome, replaces the arrays it finds by N and
+  leaves out the contigs that are then almost all N. The sequence
+  beside the arrays stays; the other chromosomes and the assemblies
+  are not touched.
+- `rdna_mask_table` says per haplotype what was found, masked and
+  left out; the cohort page gives the totals.
+- The smoke runs the option on a stand-in unit of chr20.
+
+</details>
+
 ## 1.4.0
 
 Built on PacBio HiFi-human-WGS-WDL **v4.1.0** (`89c813a1`) and its

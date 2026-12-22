@@ -6,6 +6,7 @@ from __future__ import annotations
 import bisect
 import json
 import math
+import re
 import statistics
 from pathlib import Path
 
@@ -1137,6 +1138,13 @@ def _pangenome_entry(outs: Outputs, thr: dict[str, float] | None = None) -> dict
         n_built = sp._num(str(built)) if built is not None else None
         entry["construct"] = {"members": int(n_built) if isinstance(n_built, (int, float)) else None,
                               "of": len(entry.get("name_map") or {}) or None, "haplotypes": haplotypes}  # type: ignore[arg-type]
+    # mask_rdna: what was taken out of the contigs of the reference's rDNA chromosome before its graph was built
+    p = outs.opt("rdna_mask_table")
+    if isinstance(p, str) and Path(p).exists():
+        mask = sp.parse_rdna_mask(sp.read_lines(Path(p)))
+        m = re.search(r"\.([^.]+)\.rdna_mask\.tsv$", Path(p).name)
+        mask["chromosome"] = m.group(1) if m else ""
+        entry["rdna_mask"] = mask
     for name in ("pangenome_vcf", "pangenome_wave_vcf", "freq_vcf"):
         p = outs.opt(name)
         if isinstance(p, str) and Path(p).exists():
@@ -2499,6 +2507,15 @@ def render_cohort(d: dict[str, object], tools: list[dict[str, object]], *, proje
                           f"haplotypes of the cohort's first {sv.fmt(c_in)} members (<code>construct_members</code>); every member was then mapped to it, "
                           "aligned and joined. A member outside the construct keeps its own variants through the alignment; satellite-rich stretches "
                           "(a centromere's flank, a chromosome's end) resolve differently than with every member in the construct, for all members alike.</p>")
+            rm: dict[str, object] = cp.get("rdna_mask") or {}  # type: ignore[assignment]
+            if rm:
+                pbody += (f"<p><b>Ribosomal DNA masked on {_esc(rm.get('chromosome') or 'the rDNA chromosome')}.</b> Before that chromosome's graph was built, "
+                          f"{sv.fmt(rm.get('rdna_copies'))} copies of the reference's rDNA unit were found on the contigs of {sv.fmt(rm.get('haplotypes'))} "
+                          f"haplotypes: {sv.fmt(rm.get('contigs_left_out'))} contigs that are almost all rDNA were left out ({sv.fmt_bp(rm.get('bp_left_out'))}) and "
+                          f"{sv.fmt_bp(rm.get('bp_masked'))} in {sv.fmt(rm.get('contigs_masked'))} other contigs were replaced by N "
+                          "(<code>mask_rdna</code>). The reference has rDNA on this chromosome only, so the arrays of every acrocentric chromosome are "
+                          "assigned to it; they cannot be placed, and the graph is built without them. A member's sequence in the graph is lower by "
+                          "that much on this chromosome. The assemblies themselves are unchanged.</p>")
             if per_chrom:
                 has_sizes = any(g.get("ref_length") for g in per_chrom.values())
                 rows_pc = []

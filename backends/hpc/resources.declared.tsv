@@ -86,6 +86,7 @@ ugc_wgw_mqtl_matrix	1	8G	-	-	-	cohort_mqtl	workflows/ugc_wgw/mqtl/cohort.wdl:7	m
 ugc_wgw_mqtl_shard	1	8G	-	-	-	cohort_mqtl	workflows/ugc_wgw/mqtl/cohort.wdl:204	memory from workflow input default; memory input: shard_mem_gb
 ugc_wgw_pangenome_freq_summary	1	4G	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/vcf_post.wdl:169	
 ugc_wgw_pangenome_growth	4	-	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/growth.wdl:7	cpu from input default; memory: "~{mem} GiB" where gfa = ugc_wgw_cactus_chrom_join.gfa; mem = select_first([mem_gb, ceil(size(gfa, "GB") * 10 + 8)]); command uses threads
+ugc_wgw_pangenome_mask_rdna	8	16G	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/mask_rdna.wdl:13	cpu from input default; memory from input default; command uses threads
 ugc_wgw_pangenome_member_stats	1	4G	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/member_stats.wdl:7	
 ugc_wgw_pangenome_member_stats_gather	1	2G	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/member_stats.wdl:70	
 ugc_wgw_pangenome_names	1	2G	-	-	-	cohort_pangenome	workflows/ugc_wgw/pangenome/names.wdl:7	

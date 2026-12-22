@@ -1179,6 +1179,20 @@ def parse_name_map(lines: Iterable[str]) -> dict[str, dict[str, object]]:
     return {r["sample_id"]: {"safe_name": r.get("safe_name", ""), "trio": r.get("trio", "").lower() == "true"} for r in rows if r.get("sample_id")}
 
 
+def parse_rdna_mask(lines: Iterable[str]) -> dict[str, object]:
+    """cohort_pangenome's rdna_mask.tsv (mask_rdna): the totals over the haplotypes of the reference's rDNA chromosome,
+    and how many of them had a contig masked or left out."""
+    _cols, rows = table(lines)
+
+    def total(col: str) -> int:
+        return sum(int(v) for v in (_num(r.get(col, "")) for r in rows) if isinstance(v, (int, float)))
+
+    touched = sum(1 for r in rows if (_num(r.get("contigs_masked", "")) or 0) or (_num(r.get("contigs_left_out", "")) or 0))
+    return {"haplotypes": len(rows), "haplotypes_masked": touched, "rdna_copies": total("rdna_copies"), "contigs_masked": total("contigs_masked"),
+            "bp_masked": total("bp_masked"), "contigs_left_out": total("contigs_left_out"), "bp_left_out": total("bp_left_out"),
+            "kept_as_was": sum(1 for r in rows if r.get("note"))}
+
+
 def tsv_dims(path: Path) -> tuple[list[str], int]:
     """(header columns, data rows) of a TSV, counting newlines in binary chunks; fine for multi-GB files."""
     cols: list[str] = []

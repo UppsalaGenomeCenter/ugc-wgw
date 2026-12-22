@@ -790,6 +790,11 @@ def fixture_bytes(name: str, sid: str, stage: str, inferred_sex: str = "", index
                 + "chr20\t64444167\t" + "\t".join(["65000000"] * len(gens)) + "\t64444167\t64444167\t65000000\t64800000\n")
     elif name == "chrom_construct_genomes":
         text = "".join(f"{m.replace('-', '_').replace('.', '_')}#{h}\n" for m in (members or []) for h in (1, 2))
+    elif name == "rdna_mask_table":
+        ms = members or []
+        text = ("genome\tcontigs\tbp\trdna_copies\tcontigs_masked\tbp_masked\tcontigs_left_out\tbp_left_out\tnote\n"
+                + "".join(f"{m}#{h}\t{20 + i}\t{40_000_000 + i * 100_000}\t{40 + i}\t2\t{300_000 + h * 1000}\t{10 + i}\t{1_500_000 + i * 10_000}\t\n"
+                          for i, m in enumerate(ms) for h in (1, 2)))
     elif name == "name_map":
         ms = members or []
         text = "sample_id\tsafe_name\ttrio\n" + "".join(f"{m}\t{m.replace('-', '_').replace('.', '_')}\tfalse\n" for m in ms)

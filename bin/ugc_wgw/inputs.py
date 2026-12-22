@@ -815,6 +815,7 @@ def build_assembly_call(ctx: BuildContext) -> dict[str, object]:
 
 
 KARYOTYPE_TO_GROUP = {"XX": "XX", "XY": "XY"}   # assembly_call's inferred_karyotype -> frequency stratum; unknown -> ""
+RDNA_UNIT_RE = re.compile(r"^[A-Za-z0-9_.|=-]+:[1-9][0-9]*-[1-9][0-9]*$")   # cohort_pangenome rdna_unit: <contig>:<start>-<end>
 
 
 def build_cohort_pangenome(ctx: BuildContext) -> dict[str, object]:
@@ -830,6 +831,14 @@ def build_cohort_pangenome(ctx: BuildContext) -> dict[str, object]:
     if full_graph is not None and not isinstance(full_graph, bool):
         raise UgcError(f"cohort_pangenome: stage_inputs full_graph is {full_graph!r}; it is true or false (true: every chromosome's full graph, "
                        "the one before Cactus's clip, is written beside the clip graph)")
+    mask_rdna = ctx.ov("cohort_pangenome", "mask_rdna", None)
+    if mask_rdna is not None and not isinstance(mask_rdna, bool):
+        raise UgcError(f"cohort_pangenome: stage_inputs mask_rdna is {mask_rdna!r}; it is true or false (true: the members' ribosomal DNA arrays "
+                       "are replaced by N on the reference's rDNA chromosome before its graph is built)")
+    rdna_unit = ctx.ov("cohort_pangenome", "rdna_unit", None)
+    if rdna_unit is not None and not (isinstance(rdna_unit, str) and RDNA_UNIT_RE.match(rdna_unit)):
+        raise UgcError(f"cohort_pangenome: stage_inputs rdna_unit is {rdna_unit!r}; it is the reference's rDNA unit as <contig>:<start>-<end>, "
+                       "for example chr21:8205988-8219301 (GRCh38, the default)")
     doc["cohort_id"] = ctx.subject_id
     doc["sample_ids"] = members
     hap1, hap2, trios, sexes, sources = [], [], [], [], []

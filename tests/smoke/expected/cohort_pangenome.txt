@@ -25,6 +25,7 @@ chrom_growth/*/*.pangenome.*.chr*.growth.tsv
 member_stats_shards/*/*.pangenome.*.wave.chr*.stats.txt
 member_stats/*.pangenome.*.members.tsv
 chrom_construct_genomes/*/*.pangenome.*.chr*.construct_genomes.txt
+rdna_mask_table/*.pangenome.*.chr*.rdna_mask.tsv
 chrom_full_gbzs/*/*.pangenome.*.chr*.full.gbz
 chrom_full_gfas/*/*.pangenome.*.chr*.full.gfa.gz
 chrom_full_graph_stats/*/*.pangenome.*.chr*.full.graph-stats.tsv

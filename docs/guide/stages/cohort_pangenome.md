@@ -33,6 +33,8 @@ flowchart TD
   end
   map --> split["alignments gathered; cactus-graphmap-split:<br/>one tar per chromosome (genome-wide)"]
   split --> cons
+  split -. "mask_rdna" .-> mask["rDNA arrays of the contigs replaced by N<br/>on the reference's rDNA chromosome"]
+  mask -.-> cons
   names --> cons
   subgraph per["per requested chromosome"]
     cons["cactus-minigraph construct: the SV graph,<br/>from every member or the first construct_members"]
@@ -70,7 +72,10 @@ requested chromosome; `ugc_wgw_cactus_refgraph` runs `cactus-minigraph
 against that graph; `ugc_wgw_cactus_split` writes the seqfile (`GRCh38`,
 then every haplotype in cohort order), concatenates the members'
 alignments, runs `cactus-graphmap-split` over the whole genome, and tars
-each chromosome's directory with its seqfile; per requested chromosome
+each chromosome's directory with its seqfile; with `mask_rdna`,
+`ugc_wgw_pangenome_mask_rdna` writes the tar of the reference's rDNA
+chromosome again with the members' rDNA arrays replaced by N (the
+section "Ribosomal DNA" below); per requested chromosome
 four tasks follow one another, each untarring what it needs and rewriting
 the paths to itself: `ugc_wgw_cactus_chrom_construct` runs
 `cactus-minigraph` (the SV graph, from every haplotype of the chromosome
@@ -112,7 +117,7 @@ built only with `build_other_contigs = true`.
 
 | Driver fills | You may override |
 |---|---|
-| `cohort_id`, `sample_ids`, `hap1_fastas`, `hap2_fastas` and `trios` (from every member's `assembly`), `sample_sexes` and `sample_sex_sources` (`XX`, `XY` or empty from every member's `assembly_call` karyotype; the sheet's sex is not used), `sv_vcf` and its index (the `cohort_merge` SV VCF of `pangenome_sv_cohort`, else of this cohort, any version and either read mode, when one exists) | `chromosomes` (the map's chr1–22, X, Y), `build_other_contigs` (false), `split_map_cores` (8: cores of each member's mapping task), `map_mem_gb` (60 GB plus 15 times the member's gzipped FASTAs), `split_cpu` (16), `split_mem_gb` (64), `split_disk_gb` (from the inputs), `construct_members` (unset: every member builds the SV graph), `full_graph` (false: the clip graph only), `construct_cpu` (4), `construct_mem_gb` (32), `chrom_cpu` (16: the map, align and join tasks), `chrom_map_cores` (4), `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32), `chrom_mem_gb_per_gb` (8; the largest of the three rules wins), `chrom_join_mem_gb_per_gb` (2), `freq_threads` (2), `freq_mem_gb` (4) |
+| `cohort_id`, `sample_ids`, `hap1_fastas`, `hap2_fastas` and `trios` (from every member's `assembly`), `sample_sexes` and `sample_sex_sources` (`XX`, `XY` or empty from every member's `assembly_call` karyotype; the sheet's sex is not used), `sv_vcf` and its index (the `cohort_merge` SV VCF of `pangenome_sv_cohort`, else of this cohort, any version and either read mode, when one exists) | `chromosomes` (the map's chr1–22, X, Y), `build_other_contigs` (false), `split_map_cores` (8: cores of each member's mapping task), `map_mem_gb` (60 GB plus 15 times the member's gzipped FASTAs), `split_cpu` (16), `split_mem_gb` (64), `split_disk_gb` (from the inputs), `construct_members` (unset: every member builds the SV graph), `full_graph`, `mask_rdna`, `rdna_unit` (false: the clip graph only), `construct_cpu` (4), `construct_mem_gb` (32), `chrom_cpu` (16: the map, align and join tasks), `chrom_map_cores` (4), `chrom_mem_gb_floor` (64), `chrom_mem_gb_per_100mb` (32), `chrom_mem_gb_per_gb` (8; the largest of the three rules wins), `chrom_join_mem_gb_per_gb` (2), `freq_threads` (2), `freq_mem_gb` (4) |
 
 `chromosomes = ["chr20"]` under `stage_inputs.cohort_pangenome` is how the
 ladder runs (and the smoke): every haplotype is still mapped genome-wide
@@ -263,6 +268,58 @@ your own data, build one rung twice: with and without
 `construct_members`, the second run reusing the mappings. For a graph
 that is built once and kept, every member in the construct is the
 better graph; the subset is for cohorts whose construct would take days.
+
+## Ribosomal DNA: `mask_rdna`
+
+GRCh38 has ribosomal DNA on chr21 only (three copies of the 45S unit
+at 8.21 to 8.45 Mb, with runs of N between them). A person's rDNA
+arrays lie on all five acrocentric chromosomes, and an assembly holds
+them as a dozen or so contigs per haplotype that are little but
+copies of the 45 kb unit. The split step assigns every one of them to
+chr21, the only place where they align.
+
+There they are costly and give nothing. Once one haplotype's rDNA
+contigs are in minigraph's graph, each unit of a later contig is
+chained across the reference's run of N beside its copies, and each
+chain pays a base alignment of over a hundred kb on a single core, one
+after another; the mapping step pays the same again. The public pair
+shows it: GRCh38's chr21 with T2T-CHM13's takes the construct command
+320 seconds, chr22's pair 54. In a graph of many genomes chr21, one of
+the smallest chromosomes, becomes the slowest by far and sets the
+length of the run. The contigs themselves add next to nothing to the
+SV graph, and since they come from five chromosomes they could not be
+placed on chr21 in any case.
+
+```json
+"stage_inputs": {"cohort_pangenome": {"mask_rdna": true}}
+```
+
+takes them out of what the chromosome's graph is built from. One task
+(`ugc_wgw_pangenome_mask_rdna`, minutes) aligns the reference's unit
+to every haplotype's contigs of that chromosome, joins the copies it
+finds into arrays, replaces the arrays by N, and leaves out a contig
+that is then N for nine tenths of its length. The sequence beside the
+arrays stays. The construct, the mapping and the alignment of that
+chromosome then read the masked contigs; the other chromosomes are
+not touched, and neither are the members' assemblies.
+
+- **What changes in the results.** On that chromosome a member's
+  sequence in the graph is lower by what was masked and left out, and
+  the graph has no rDNA from the members.
+  `rdna_mask_table` (`<cohort_id>.pangenome.<ref>.<chr>.rdna_mask.tsv`)
+  says per haplotype how many copies were found, how many contigs
+  were left out and how many bases were replaced; the cohort page
+  gives the totals.
+- **Off by default.** A graph built without it is the graph of every
+  earlier version. Turn it on for a graph of many genomes, where
+  chr21 would otherwise be the run's length.
+- **The call cache.** The chromosome's tasks receive the tars of all
+  chromosomes, so turning it on computes every chromosome's tasks
+  again; the per-member mappings and the split replay.
+- **Another reference build.** `rdna_unit` names the unit as
+  `<contig>:<start>-<end>`; its default is GRCh38's
+  `chr21:8205988-8219301` (the gene RNA45SN2). A split without that
+  chromosome leaves the option without effect.
 
 ## The clip graph, and the full graph on request
 

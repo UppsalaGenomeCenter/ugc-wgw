@@ -942,7 +942,7 @@ flowchart TD
 
 ## ugc_wgw_cohort_pangenome
 
-Source `workflows/ugc_wgw_cohort_pangenome.wdl`, depth 1, Mermaid source 1698 characters.
+Source `workflows/ugc_wgw_cohort_pangenome.wdl`, depth 1, Mermaid source 1905 characters.
 
 Inlined workflows: none.
 
@@ -956,68 +956,77 @@ flowchart TD
     n3["ugc_wgw_cactus_map"]:::o
   end
   n4["ugc_wgw_cactus_split"]:::o
-  subgraph s2["scatter chrom in to_build"]
-    n5["ugc_wgw_cactus_chrom_construct"]:::o
-    n6["ugc_wgw_cactus_chrom_map"]:::o
-    n7["ugc_wgw_cactus_chrom_align"]:::o
-    n8["ugc_wgw_cactus_chrom_join"]:::o
-    subgraph s3["if full_graph"]
-      n9["ugc_wgw_cactus_chrom_join_full"]:::o
+  subgraph s2["if mask_rdna #38;#38; length(rdna_tars) #gt; 0"]
+    n5["ugc_wgw_pangenome_mask_rdna"]:::o
+  end
+  n6(["chrom_tars"])
+  subgraph s3["scatter chrom in to_build"]
+    n7["ugc_wgw_cactus_chrom_construct"]:::o
+    n8["ugc_wgw_cactus_chrom_map"]:::o
+    n9["ugc_wgw_cactus_chrom_align"]:::o
+    n10["ugc_wgw_cactus_chrom_join"]:::o
+    subgraph s4["if full_graph"]
+      n11["ugc_wgw_cactus_chrom_join_full"]:::o
     end
-    n10["ugc_wgw_pangenome_growth"]:::o
+    n12["ugc_wgw_pangenome_growth"]:::o
   end
-  n11["post_raw"]:::o
-  n12["post_wave"]:::o
-  subgraph s4["scatter i in range(length(requested))"]
-    n13["freq_shard"]:::o
-  end
+  n13["post_raw"]:::o
+  n14["post_wave"]:::o
   subgraph s5["scatter i in range(length(requested))"]
-    n14["member_stats_shard"]:::o
+    n15["freq_shard"]:::o
   end
-  n15["ugc_wgw_pangenome_member_stats_gather"]:::o
-  n16["concat_freq"]:::o
-  n17["ugc_wgw_pangenome_freq_summary"]:::o
-  subgraph s6["if defined(sv_vcf)"]
-    n18["ugc_wgw_vcf_split_multiallelic"]:::o
-    n19["ugc_wgw_truvari_bench"]:::o
+  subgraph s6["scatter i in range(length(requested))"]
+    n16["member_stats_shard"]:::o
   end
-  n20["ugc_wgw_manifest_write"]:::o
+  n17["ugc_wgw_pangenome_member_stats_gather"]:::o
+  n18["concat_freq"]:::o
+  n19["ugc_wgw_pangenome_freq_summary"]:::o
+  subgraph s7["if defined(sv_vcf)"]
+    n20["ugc_wgw_vcf_split_multiallelic"]:::o
+    n21["ugc_wgw_truvari_bench"]:::o
+  end
+  n22["ugc_wgw_manifest_write"]:::o
   n1 --> n3
   n1 --> n4
-  n1 --> n5
   n1 --> n7
-  n1 --> n8
   n1 --> n9
   n1 --> n10
   n1 --> n11
   n1 --> n12
   n1 --> n13
   n1 --> n14
+  n1 --> n15
+  n1 --> n16
   n2 --> n3
   n2 --> n4
   n3 --> n4
-  n4 --> n5
   n4 --> n6
   n4 --> n7
+  n4 --> n8
+  n4 --> n9
   n5 --> n6
-  n5 --> n8
   n6 --> n7
   n6 --> n8
+  n6 --> n9
   n7 --> n8
-  n7 --> n9
+  n7 --> n10
+  n8 --> n9
   n8 --> n10
-  n8 --> n11
-  n8 --> n12
-  n12 --> n13
-  n12 --> n14
-  n12 --> n18
-  n13 --> n16
-  n13 --> n17
+  n9 --> n10
+  n9 --> n11
+  n10 --> n12
+  n10 --> n13
+  n10 --> n14
   n14 --> n15
+  n14 --> n16
+  n14 --> n20
+  n15 --> n18
+  n15 --> n19
   n16 --> n17
   n18 --> n19
+  n20 --> n21
   classDef default fill:none,stroke:#8a8f95
   classDef o fill:#2c6aa0,stroke:#2c6aa0,color:#fff
   classDef b fill:#1f7a70,fill-opacity:0.10,stroke:#1f7a70,stroke-opacity:0.45
-  class s1,s2,s3,s4,s5,s6 b
+  class s1,s2,s3,s4,s5,s6,s7 b
 ```

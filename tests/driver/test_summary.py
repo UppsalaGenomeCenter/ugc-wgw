@@ -1509,6 +1509,29 @@ class SummaryEndToEnd(unittest.TestCase):
         self.assertNotIn("full_graph", cp)
         self.assertNotIn("The full graph", text)
 
+    def test_cohort_page_rdna_mask(self):
+        """A graph built with the rDNA arrays masked says on the page, and in the JSON, what was taken out; one built without does not."""
+        db = DB(self.cfg.db_path)
+        try:
+            for sid in ("S1", "S2"):
+                seed_success(self.cfg, db, "assembly", "sample", sid, {"sample_id": sid, "hifi_reads": ["/dev/null"]}, mode="assembly")
+                seed_success(self.cfg, db, "assembly_call", "sample", sid, {"sample_id": sid, "hap_fastas": ["/a", "/b"], "haplotype_labels": ["hap1", "hap2"],
+                                                                            "trio": False, "flagger_bed": "/f.bed"}, mode="assembly")
+            seed_success(self.cfg, db, "cohort_pangenome", "cohort", "C1", {"cohort_id": "C1", "sample_ids": ["S1", "S2"], "hap1_fastas": ["/a", "/a"],
+                                                                            "hap2_fastas": ["/b", "/b"], "trios": [False, False], "sample_sexes": ["", "XY"],
+                                                                            "chromosomes": ["chr20"], "mask_rdna": True}, mode="assembly")
+        finally:
+            db.close()
+        code, out, err = run_cli(["--project", self.proj, "summary", "--mode", "assembly", "--cohort", "C1", "--out-dir", str(self.tmp / "asm")])
+        self.assertEqual(code, 0, err)
+        cp = json.loads((self.tmp / "asm" / "C1.summary.json").read_text())["callsets"]["cohort_pangenome"]
+        self.assertEqual(cp["rdna_mask"], {"haplotypes": 4, "haplotypes_masked": 4, "rdna_copies": 162, "contigs_masked": 8, "bp_masked": 1_206_000,
+                                           "contigs_left_out": 42, "bp_left_out": 6_020_000, "kept_as_was": 0, "chromosome": "chr21"})
+        text = self.check_html(self.tmp / "asm" / "C1.summary.html")
+        self.assertIn("Ribosomal DNA masked on chr21.", text)
+        self.assertIn("42 contigs that are almost all rDNA were left out", text)
+        self.assertIn("mask_rdna", text)
+
     def test_cohort_page_full_graph(self):
         """A run with full_graph shows the full graph's size and the haplotypes' sequence in it beside the clip graph's."""
         db = DB(self.cfg.db_path)

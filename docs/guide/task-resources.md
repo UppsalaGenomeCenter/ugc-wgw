@@ -329,7 +329,7 @@ Reading the tables:
 
 ## ugc_wgw_cohort_pangenome
 
-19 tasks, in first-call order.
+20 tasks, in first-call order.
 
 | task | cpu | memory | notes | source |
 |---|---|---|---|---|
@@ -340,6 +340,7 @@ Reading the tables:
 | `ugc_wgw_cactus_refgraph` | 8 | 16G | cpu from input default; memory from input default; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_map.wdl:7` |
 | `ugc_wgw_cactus_map` | 8 | - | cpu from workflow input default; cpu input: split_map_cores; memory: "~{mem} GiB" where hap_fastas = [hap1_fastas[i], hap2_fastas[i]]; mem = select_first([mem_gb, ceil(size(hap_fastas, "GB") * 15 + 60)]); mem_gb = map_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_map.wdl:81` |
 | `ugc_wgw_cactus_split` | 16 | 64G | cpu from workflow input default; cpu input: split_cpu; memory from workflow input default; memory input: split_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_split.wdl:7` |
+| `ugc_wgw_pangenome_mask_rdna` | 8 | 16G | cpu from input default; memory from input default; command uses threads | `workflows/ugc_wgw/pangenome/mask_rdna.wdl:13` |
 | `ugc_wgw_cactus_chrom_construct` | 16 | 48G | cpu from workflow input default; cpu input: construct_cpu; memory from workflow input default; memory input: construct_mem_gb; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:13` |
 | `ugc_wgw_cactus_chrom_map` | 16 | - | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem} GiB" where cpu = chrom_cpu = 16; map_cores = chrom_map_cores = 4; mem = select_first([mem_gb, 10 * (cpu / map_cores) + 16]); command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:183` |
 | `ugc_wgw_cactus_chrom_align` | 16 | - | cpu from workflow input default; cpu input: chrom_cpu; memory: "~{mem_gb} GiB" where mem_gb = chrom_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_mem_gb[chrom]; command uses threads; command uses mem | `workflows/ugc_wgw/pangenome/cactus_chrom.wdl:317` |

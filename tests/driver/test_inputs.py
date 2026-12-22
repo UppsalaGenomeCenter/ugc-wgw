@@ -633,6 +633,20 @@ class InputsTest(unittest.TestCase):
             self.cfg.stage_inputs = {"cohort_pangenome": {"full_graph": bad}}
             with self.assertRaisesRegex(UgcError, "full_graph is .* true or false"):
                 inputs.generate(self.ctx("cohort", "C1", "assembly"), "cohort_pangenome")
+        # mask_rdna: the rDNA arrays out of the rDNA chromosome's graph; off unless asked, its unit a region of the reference
+        self.assertNotIn("mask_rdna", d)
+        self.cfg.stage_inputs = {"cohort_pangenome": {"mask_rdna": True, "rdna_unit": "chr21:8205988-8219301"}}
+        d = self.check_doc("cohort_pangenome", inputs.generate(self.ctx("cohort", "C1", "assembly"), "cohort_pangenome")[0])
+        self.assertIs(d["mask_rdna"], True)
+        self.assertEqual(d["rdna_unit"], "chr21:8205988-8219301")
+        for bad in ("true", 1, "chr21"):
+            self.cfg.stage_inputs = {"cohort_pangenome": {"mask_rdna": bad}}
+            with self.assertRaisesRegex(UgcError, "mask_rdna is .* true or false"):
+                inputs.generate(self.ctx("cohort", "C1", "assembly"), "cohort_pangenome")
+        for bad in ("chr21", "chr21:8205988", "chr21:0-10", "chr21:8,205,988-8,219,301", 21, True):
+            self.cfg.stage_inputs = {"cohort_pangenome": {"mask_rdna": True, "rdna_unit": bad}}
+            with self.assertRaisesRegex(UgcError, "rdna_unit is .* <contig>:<start>-<end>"):
+                inputs.generate(self.ctx("cohort", "C1", "assembly"), "cohort_pangenome")
         self.cfg.stage_inputs = {}
 
     def test_any_version(self):

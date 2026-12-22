@@ -553,6 +553,25 @@ project recorded about each read file at registration.
   13); the flags are evaluated at every `summary`, so nothing is built
   again for it.
 
+## 1.5.0: ribosomal DNA masked before the graph, as an option
+
+One workflow change, in `cohort_pangenome` only, and off unless you
+turn it on: `"mask_rdna": true` under `stage_inputs.cohort_pangenome`
+replaces the members' rDNA arrays by N on the reference's rDNA
+chromosome (chr21 with GRCh38) before that chromosome's graph is
+built. In a graph of many genomes chr21 is otherwise the slowest
+chromosome by far (stage page `cohort_pangenome`, "Ribosomal DNA").
+
+- **Without the setting nothing changes**: the stage's task inputs
+  are the same, so a graph built before replays.
+- **With it** every chromosome's tasks of a cohort compute again (they
+  receive the tars of all chromosomes); the per-member mappings and
+  the split replay. To compare, build the one chromosome with
+  `"chromosomes": ["chr21"]` beside a graph you have.
+- No image, reference or plugin change; the other stages' tasks are
+  untouched, so a project in the middle of its runs can stay on its
+  version and use this one's driver for the pages, as since 1.3.0.
+
 ## 1.4.0: the run report in the pages' layout
 
 Driver only: no workflow changes, nothing computes, no digest is built

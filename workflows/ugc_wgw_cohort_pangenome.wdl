@@ -9,6 +9,7 @@ import "ugc_wgw/pangenome/cactus_chrom.wdl" as Chrom
 import "ugc_wgw/pangenome/cactus_map.wdl" as CactusMap
 import "ugc_wgw/pangenome/cactus_split.wdl" as Split
 import "ugc_wgw/pangenome/growth.wdl" as Growth
+import "ugc_wgw/pangenome/mask_rdna.wdl" as MaskRdna
 import "ugc_wgw/pangenome/member_stats.wdl" as MemberStats
 import "ugc_wgw/pangenome/names.wdl" as Names
 import "ugc_wgw/pangenome/truvari.wdl" as Truvari
@@ -63,6 +64,9 @@ workflow ugc_wgw_cohort_pangenome {
       },
       construct_members_built: {
         description: "How many of the cohort's first members built minigraph's SV graph: construct_members, or the cohort's size"
+      },
+      rdna_mask_table: {
+        description: "With mask_rdna: <cohort_id>.pangenome.<ref>.<chromosome>.rdna_mask.tsv, per haplotype the rDNA copies found on the contigs of the reference's rDNA chromosome, the contigs left out and the bases replaced by N before that chromosome's graph was built; absent otherwise"
       },
       chrom_full_gbzs: {
         description: "With full_graph: per chromosome <cohort_id>.pangenome.<ref>.<chromosome>.full.gbz, the graph before the clip (every haplotype's whole sequence); empty otherwise"
@@ -185,6 +189,12 @@ workflow ugc_wgw_cohort_pangenome {
     construct_members: {
       description: "The first so many members, in the cohort's order, build minigraph's SV graph of every chromosome; all members are mapped to it, aligned and joined. Unset: every member builds it. The construct adds one haplotype after another (about three minutes each on chr20) and is the part of a chromosome's graph that cannot be divided; a member left out keeps its variants through the alignment (99 % of its alleles of 50 bp or more on the dev machine's four genomes), while satellite-rich stretches resolve differently for every member"
     }
+    mask_rdna: {
+      description: "Replace the ribosomal DNA arrays of the members' contigs by N on the chromosome that holds the reference's rDNA unit (rdna_unit), before that chromosome's graph is built, and leave out the contigs that are then almost all N. GRCh38 has rDNA on chr21 only, so the rDNA contigs of all five acrocentric chromosomes are assigned to chr21, where each unit costs minigraph a base alignment of over a hundred kb on one core, in the construct and again in the mapping; they add next to nothing to the SV graph. Off: the contigs go into the graph as the assembly has them. The members' assemblies themselves are never changed"
+    }
+    rdna_unit: {
+      description: "With mask_rdna: the reference's rDNA unit as <contig>:<start>-<end> (1-based, inclusive). The default is GRCh38's RNA45SN2 on chr21; another reference build needs its own"
+    }
     full_graph: {
       description: "Also write every chromosome's full graph (GBZ and GFA): the graph before Cactus's clip, which removes haplotype sequence that stays unaligned to the SV graph over 10 kb or more. Every other output (the VCFs, the frequencies, the growth curves, chrom_gbzs and chrom_gfas) is of the clip graph whatever this says. One more task per chromosome, on the align task's cached graph"
     }
@@ -269,6 +279,8 @@ workflow ugc_wgw_cohort_pangenome {
     Int split_mem_gb = 64
     Int? split_disk_gb
     Int? construct_members
+    Boolean mask_rdna = false
+    String rdna_unit = "chr21:8205988-8219301"
     Boolean full_graph = false
     String cons_retain_pages = "auto"
     Int construct_cpu = 16
@@ -366,6 +378,33 @@ workflow ugc_wgw_cohort_pangenome {
     runtime_attributes = default_runtime_attributes
   }
 
+  # mask_rdna: the tar of the chromosome that holds the reference's rDNA unit is written again with the members' rDNA
+  # arrays replaced by N; the chromosome's tasks find their tar by its name, so the masked one takes the place of the
+  # split step's. A split without that chromosome (a test on one chromosome's reads) leaves the option without effect
+  String rdna_chromosome = sub(rdna_unit, ":.*$", "")
+  scatter (chrom_tar in ugc_wgw_cactus_split.chrom_tars) {
+    if (basename(chrom_tar) == "~{rdna_chromosome}.tar") {
+      File rdna_tar = chrom_tar
+    }
+    if (basename(chrom_tar) != "~{rdna_chromosome}.tar") {
+      File other_tar = chrom_tar
+    }
+  }
+  Array[File] rdna_tars = select_all(rdna_tar)
+  if (mask_rdna && length(rdna_tars) > 0) {
+    call MaskRdna.ugc_wgw_pangenome_mask_rdna { input:
+      cohort_id = cohort_id,
+      ref_name = ref_name,
+      chromosome = rdna_chromosome,
+      chrom_tar = rdna_tars[0],
+      rdna_unit = rdna_unit,
+      runtime_attributes = default_runtime_attributes
+    }
+  }
+  Array[File] chrom_tars = if defined(ugc_wgw_pangenome_mask_rdna.masked_tar)
+    then flatten([select_all(other_tar), select_all([ugc_wgw_pangenome_mask_rdna.masked_tar])])
+    else ugc_wgw_cactus_split.chrom_tars
+
   scatter (chrom in to_build) {
     Int chrom_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_mem_gb[chrom]
     Int chrom_join_mem = if chrom == "chrOther" then chrom_mem_gb_floor else ugc_wgw_pangenome_names.chrom_join_mem_gb[chrom]
@@ -374,7 +413,7 @@ workflow ugc_wgw_cohort_pangenome {
       cohort_id = cohort_id,
       ref_name = ref_name,
       chromosome = chrom,
-      chrom_tars = ugc_wgw_cactus_split.chrom_tars,
+      chrom_tars = chrom_tars,
       chromfile = ugc_wgw_cactus_split.chromfile,
       split_root = ugc_wgw_cactus_split.split_root,
       construct_genomes = ugc_wgw_pangenome_names.construct_genomes,
@@ -386,7 +425,7 @@ workflow ugc_wgw_cohort_pangenome {
       cohort_id = cohort_id,
       ref_name = ref_name,
       chromosome = chrom,
-      chrom_tars = ugc_wgw_cactus_split.chrom_tars,
+      chrom_tars = chrom_tars,
       split_root = ugc_wgw_cactus_split.split_root,
       sv_gfa = ugc_wgw_cactus_chrom_construct.sv_gfa,
       chromfile_mg = ugc_wgw_cactus_chrom_construct.chromfile_mg,
@@ -399,7 +438,7 @@ workflow ugc_wgw_cohort_pangenome {
       cohort_id = cohort_id,
       ref_name = ref_name,
       chromosome = chrom,
-      chrom_tars = ugc_wgw_cactus_split.chrom_tars,
+      chrom_tars = chrom_tars,
       split_root = ugc_wgw_cactus_split.split_root,
       map_tar = ugc_wgw_cactus_chrom_map.map_tar,
       cons_retain_pages = cons_retain_pages,
@@ -570,6 +609,7 @@ workflow ugc_wgw_cohort_pangenome {
     Array[File] chrom_logs = ugc_wgw_cactus_chrom_join.logs
     Array[File] chrom_construct_genomes = ugc_wgw_cactus_chrom_construct.construct_list
     Int construct_members_built = construct_n
+    File? rdna_mask_table = ugc_wgw_pangenome_mask_rdna.table
     Array[File] chrom_full_gbzs = select_all(ugc_wgw_cactus_chrom_join_full.full_gbz)
     Array[File] chrom_full_gfas = select_all(ugc_wgw_cactus_chrom_join_full.full_gfa)
     Array[File] chrom_full_graph_stats = select_all(ugc_wgw_cactus_chrom_join_full.full_graph_stats)

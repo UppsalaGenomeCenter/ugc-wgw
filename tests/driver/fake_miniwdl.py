@@ -294,6 +294,8 @@ def make_outputs(stage: str, inputs: dict[str, object], run_dir: pathlib.Path,
         files["chrom_degree_stats"] = [f"{pre}.{c}.degree.tsv" for c in chroms]
         files["chrom_growth"] = [f"{pre}.{c}.growth.tsv" for c in chroms]
         files["chrom_construct_genomes"] = [f"{pre}.{c}.construct_genomes.txt" for c in chroms]
+        if v.get("mask_rdna"):   # the optional masking: one task more, its table
+            files["rdna_mask_table"] = f"{pre}.chr21.rdna_mask.tsv"
         full = chroms if v.get("full_graph") else []   # the optional full graph: one task more per chromosome, empty arrays otherwise
         files["chrom_full_gbzs"] = [f"{pre}.{c}.full.gbz" for c in full]
         files["chrom_full_gfas"] = [f"{pre}.{c}.full.gfa.gz" for c in full]
